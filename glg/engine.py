@@ -884,10 +884,29 @@ class DKMargin(float):
         return min(p + h / 2, 0.995), max(1 - p + h / 2, 1e-4)
 
 
+class PropMargin(float):
+    """One-way player-prop margin (X+ / over-only markets; each selection is its own yes bet).
+
+    Each selection is priced as DK would price the same bet as one side of its two-way market
+    (2+ goals == over 1.5): book p = p + H(p) / 2 on the DKMargin curve, then times (1 + extra).
+    The value of the float is the extra margin."""
+
+    def __new__(cls, extra=0.0, dk=None):
+        obj = super().__new__(cls, extra)
+        obj.dk = dk or DKMargin()
+        return obj
+
+    def book(self, p):
+        q = self.dk.book(p)[0] * (1 + float(self))
+        return float(np.clip(q, 1e-4, 0.995))
+
+
 def margined(probs, margin):
     """Two-way when one probability is given (complement added), otherwise the full market.
     margin is a power-method fraction (0.045) or a DKMargin (two-way markets only)."""
     p = np.atleast_1d(np.asarray(probs, dtype=float))
+    if isinstance(margin, PropMargin):
+        return np.array([margin.book(x) for x in p])
     if isinstance(margin, DKMargin):
         if len(p) > 2:
             raise ValueError("the DK margin is two-way only; use a power-method margin for multi-way markets")

@@ -127,12 +127,15 @@ def sidebar():
     with sb.expander("Margins", expanded=False):
         pct = st.number_input("Game lines %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5)) / 100
         m = {"game": E.DKMargin(), "game3": pct,
-             "props": st.number_input("Player props %", 0.0, 30.0, step=0.5, **keep("m_props", 8.0)) / 100,
+             "props": E.PropMargin(st.number_input("Player props extra %", 0.0, 30.0, step=0.5, **keep("m_props_x", 0.0),
+                                                   help="Props are priced one-way: each selection at DK's price for the same bet "
+                                                        "(2+ goals = over 1.5), plus this extra % on top.") / 100),
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
              "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut", 30.0)) / 100,
              "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000))}
         st.caption("Two-way game lines (ML, spread, total) use DraftKings' margin curve: 30-cent line near even, ~6% hold to -500, "
                    "tapering on bigger favourites. Game lines % applies to the regulation 3-way. "
+                   "Player props are one-way: each selection at DK's price for the same bet, plus the extra %. "
                    "Power method: book p = p^k, k set so each market sums to 1 + margin (more margin on longshots). "
                    "Outright prices are capped at the max price; true probabilities are never changed.")
     with sb.expander("Model settings", expanded=False):
@@ -205,6 +208,8 @@ def tournament(settings):
 
 # ------------------------------------------------------------------ pricing
 def margin_label(margin):
+    if isinstance(margin, E.PropMargin):
+        return f"one-way DK prices{f' + {float(margin):.1%}' if float(margin) else ''}"
     return "the DK margin curve" if isinstance(margin, E.DKMargin) else f"{margin:.1%} (power method)"
 
 

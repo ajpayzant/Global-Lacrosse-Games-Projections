@@ -180,8 +180,14 @@ elif section == "Player props":
                      column_config={"Over %": st.column_config.ProgressColumn("P(over)", min_value=0, max_value=1, format="percent")})
         st.caption(f"Expected: {G_.mean():.2f} G · {A_.mean():.2f} A · {(G_ + A_).mean():.2f} pts")
     st.caption("Points = goals + assists (no 2-pointers). Only dressed players are listed (12-man game roster). "
-               + (f"Book prices margined at {m_props:.1%} (power method, two-way)." if disp["view"] == "Prices" else
+               + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet)." if disp["view"] == "Prices" else
                   "Switch the sidebar to Prices for fair / book odds in the board."))
+    from glg import boss_export as BX
+    _bmeta = {"game_number": gn, "game_date": str(row.date)[:10] if row is not None else ""}
+    st.download_button("⬇️ Download BOSS file (all player props, this game)", data=BX.export_json(sim, P, m_props, _bmeta),
+                       file_name=BX.suggest_filename(sim, _bmeta), mime="application/json",
+                       help="Goals / assists / points X+ ladders with true and margined one-way prices, in the PLL BOSS Tool "
+                            "import format. Upload it in the BOSS Tool to build the X+ markets.")
 
 elif section == "Lineups":
     st.markdown("**Game-day lineups** — World Lacrosse Rule 3.1.1 allows **12 players per game** (incl. goalkeepers); the "
