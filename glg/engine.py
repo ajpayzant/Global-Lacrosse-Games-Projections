@@ -808,6 +808,8 @@ def to_american(p):
 
 def fmt_american(p):
     o = to_american(p)
+    if round(o) == -100:
+        return "+100"                                   # even money, shown as DK shows it
     return f"{o:+.0f}" if abs(o) < 100000 else ("-99999" if o < 0 else "+99999")
 
 
@@ -842,9 +844,55 @@ def book_probs(p, margin, max_american=None, multiway=True):
     return q
 
 
+# DraftKings pricing-tool pairs (favourite, other side), entered by the user 2026-11-28. DK uses ONE curve for ML,
+# spread and total (every pair seen in more than one market is identical). Add rows as more are probed.
+DK_LADDER = [(-115, -115), (-120, -110), (-125, -105), (-130, 100), (-135, 105), (-140, 110), (-154, 120), (-175, 135),
+             (-200, 154), (-250, 190), (-395, 280), (-500, 340), (-810, 500), (-950, 575), (-1450, 750), (-1950, 950),
+             (-2500, 1100), (-4000, 1500), (-10000, 2200)]
+
+
+def american_to_prob(a):
+    return -a / (-a + 100) if a < 0 else 100 / (a + 100)
+
+
+class DKMargin(float):
+    """Two-way margin that reproduces DraftKings' pricing tool (all game lines: ML, spread, total, alternates).
+
+    DK's curve, from DK_LADDER: a 30-cent line near even (-115/-115 ... -140/+110, hold 7.0% -> 6.0%), then a flat
+    ~6% hold (-154/+120 ... -500/+340), tapering to 5.3% at -950, 4.5% at -2500 and 3.4% at -10000.
+    Each DK pair gives a hold H and, splitting H equally between the sides (= Shin's model for two outcomes; keeps
+    -115/-115 symmetric), the fair favourite prob behind it. H is interpolated on that fair prob, so every DK pair
+    is reproduced exactly; H is held flat beyond the ends."""
+
+    def __new__(cls, ladder=None):
+        obj = super().__new__(cls, 0.0)
+        pts = []
+        for f, d in (ladder or DK_LADDER):
+            qf, qd = american_to_prob(f), american_to_prob(d)
+            pts.append(((qf - qd + 1) / 2, qf + qd - 1))        # (fair favourite prob, hold)
+        pts.sort()
+        obj.knots_p, obj.knots_h = np.array([x[0] for x in pts]), np.array([x[1] for x in pts])
+        return obj
+
+    def hold(self, fav_p):
+        return float(np.interp(fav_p, self.knots_p, self.knots_h))
+
+    def book(self, p):
+        """True prob of one side -> (book prob of that side, book prob of the other side)."""
+        p = float(np.clip(p, 1e-6, 1 - 1e-6))
+        h = self.hold(max(p, 1 - p))
+        return min(p + h / 2, 0.995), max(1 - p + h / 2, 1e-4)
+
+
 def margined(probs, margin):
-    """Two-way when one probability is given (complement added), otherwise the full market."""
+    """Two-way when one probability is given (complement added), otherwise the full market.
+    margin is a power-method fraction (0.045) or a DKMargin (two-way markets only)."""
     p = np.atleast_1d(np.asarray(probs, dtype=float))
+    if isinstance(margin, DKMargin):
+        if len(p) > 2:
+            raise ValueError("the DK margin is two-way only; use a power-method margin for multi-way markets")
+        q = np.array(margin.book(p[0]))
+        return q[:len(p)]
     if len(p) == 1:
         return power_margin([p[0], 1 - p[0]], margin)[:1]
     return power_margin(p, margin)

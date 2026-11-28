@@ -125,12 +125,15 @@ def sidebar():
     odds = sb.segmented_control("Odds format", ["American", "Decimal", "Prob"], **keep("odds", "American")) or "American"
     price = sb.segmented_control("Price", ["Fair", "Margined", "Fair + Margined"], **keep("price", "Fair + Margined")) or "Fair + Margined"
     with sb.expander("Margins", expanded=False):
-        m = {"game": st.number_input("Game lines %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5)) / 100,
+        pct = st.number_input("Game lines %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5)) / 100
+        m = {"game": E.DKMargin(), "game3": pct,
              "props": st.number_input("Player props %", 0.0, 30.0, step=0.5, **keep("m_props", 8.0)) / 100,
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
              "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut", 30.0)) / 100,
              "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000))}
-        st.caption("Power method: book p = p^k, k set so each market sums to 1 + margin (more margin on longshots). "
+        st.caption("Two-way game lines (ML, spread, total) use DraftKings' margin curve: 30-cent line near even, ~6% hold to -500, "
+                   "tapering on bigger favourites. Game lines % applies to the regulation 3-way. "
+                   "Power method: book p = p^k, k set so each market sums to 1 + margin (more margin on longshots). "
                    "Outright prices are capped at the max price; true probabilities are never changed.")
     with sb.expander("Model settings", expanded=False):
         env = st.slider("Pre-GLG goals / team", 12.0, 20.0, step=0.25, **keep("s_env", 16.0),
@@ -201,6 +204,10 @@ def tournament(settings):
 
 
 # ------------------------------------------------------------------ pricing
+def margin_label(margin):
+    return "the DK margin curve" if isinstance(margin, E.DKMargin) else f"{margin:.1%} (power method)"
+
+
 def fmt_odds(p, mode):
     p = float(np.clip(p, 1e-4, 0.9999))
     if mode == "Decimal":
@@ -221,7 +228,8 @@ def price_fields(p, disp, margin, book_p=None):
     return out
 
 
-def game_markets(sim, disp, margin):
+def game_markets(sim, disp, margin, margin3=None):
+    margin3 = margin if margin3 is None else margin3
     gh, ga, h, a = sim["gh"], sim["ga"], sim["home"], sim["away"]
     m, tot = gh - ga, gh + ga
     sp, tl = E.main_lines(sim)
@@ -240,9 +248,9 @@ def game_markets(sim, disp, margin):
         two(f"{nm} team total", f"Over {L}", (g_ > L).mean(), f"Under {L}")
     rh, ra = sim["reg_h"], sim["reg_a"]
     probs = [(rh > ra).mean(), (rh == ra).mean(), (ra > rh).mean()]
-    book = E.power_margin(probs, margin)
+    book = E.power_margin(probs, margin3)
     for sel, p, b in zip((f"{h} in regulation", "Tied after regulation", f"{a} in regulation"), probs, book):
-        rows.append({"Market": "Regulation 3-way", "Selection": sel, **price_fields(p, disp, margin, b)})
+        rows.append({"Market": "Regulation 3-way", "Selection": sel, **price_fields(p, disp, margin3, b)})
     return pd.DataFrame(rows)
 
 

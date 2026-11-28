@@ -36,7 +36,7 @@ st.write("")
 
 section = st.segmented_control("Section", ["Game lines", "Player props", "Lineups", "Distributions"], default="Game lines",
                                label_visibility="collapsed") or "Game lines"
-m_game, m_props = disp["margins"]["game"], disp["margins"]["props"]
+m_game, m_props, m_3way = disp["margins"]["game"], disp["margins"]["props"], disp["margins"]["game3"]
 
 if section == "Game lines":
     if disp["view"] == "Prices":
@@ -92,15 +92,15 @@ if section == "Game lines":
         with b3:
             rh, ra = sim["reg_h"], sim["reg_a"]
             probs = [float((rh > ra).mean()), float((rh == ra).mean()), float((ra > rh).mean())]
-            book = C.E.power_margin(probs, m_game)
+            book = C.E.power_margin(probs, m_3way)
             st.write("")
             st.write("")
-            C.market_card("Regulation result (3-way)", [C.tile_html(h, probs[0], disp, m_game, book[0], ch),
-                                                         C.tile_html("Tie → OT", probs[1], disp, m_game, book[1]),
-                                                         C.tile_html(a, probs[2], disp, m_game, book[2], ca)], cols=3)
+            C.market_card("Regulation result (3-way)", [C.tile_html(h, probs[0], disp, m_3way, book[0], ch),
+                                                         C.tile_html("Tie → OT", probs[1], disp, m_3way, book[1]),
+                                                         C.tile_html(a, probs[2], disp, m_3way, book[2], ca)], cols=3)
         with st.expander("All game markets as a table"):
-            st.dataframe(C.style_prices(C.game_markets(sim, disp, m_game)), hide_index=True, width="stretch", height=520)
-        st.caption(f"Fair = 1 / true probability. Book = margined at {m_game:.1%} (power method). The bar under each price is "
+            st.dataframe(C.style_prices(C.game_markets(sim, disp, m_game, m_3way)), hide_index=True, width="stretch", height=520)
+        st.caption(f"Fair = 1 / true probability. Book = two-way markets on {C.margin_label(m_game)}, 3-way at {m_3way:.1%} (power method). The bar under each price is "
                    "the true probability. Odds format and fair / book display are in the sidebar.")
     else:
         m, tot = sim["gh"] - sim["ga"], sim["gh"] + sim["ga"]
