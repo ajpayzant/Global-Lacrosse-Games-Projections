@@ -47,7 +47,7 @@ with tab1:
             row.update({"G 2+": (g >= 2).mean(), "G 3+": (g >= 3).mean(), "Pts 3+": (pts >= 3).mean(), "Pts 5+": (pts >= 5).mean()})
         else:
             for lbl, x, L in (("G o1.5", g, 1.5), ("G o2.5", g, 2.5), ("Pts o2.5", pts, 2.5), ("Pts o4.5", pts, 4.5)):
-                pf = C.price_fields((x > L).mean(), disp, m)
+                _, pf, _ = C.prop_fields(x, L, disp, m, disp["margins"]["prop_lean"])
                 for k_ in ("Fair", "Margined"):
                     if k_ in pf:
                         row[f"{lbl} {k_}"] = pf[k_]

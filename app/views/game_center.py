@@ -37,6 +37,7 @@ st.write("")
 section = st.segmented_control("Section", ["Game lines", "Player props", "Lineups", "Distributions"], default="Game lines",
                                label_visibility="collapsed") or "Game lines"
 m_game, m_props, m_3way = disp["margins"]["game"], disp["margins"]["props"], disp["margins"]["game3"]
+m_lean = disp["margins"]["prop_lean"]
 
 if section == "Game lines":
     if disp["view"] == "Prices":
@@ -139,10 +140,9 @@ elif section == "Player props":
         G, A = sim[f"{side}_goals"], sim[f"{side}_assists"]
         for j, u in enumerate(sim[f"{side}_uids"]):
             x = {"Goals": G[:, j], "Assists": A[:, j], "Points": G[:, j] + A[:, j]}[stat]
-            po = float((x > L).mean())
+            po, fo, fu = C.prop_fields(x, L, disp, m_props, m_lean)
             r = {"Team": C.ABBR[sim[side]], "Player": PI.loc[u, "player"], "Role": PI.loc[u, "pos"], "Proj": float(x.mean()), "Over %": po}
             if disp["view"] == "Prices":
-                fo, fu = C.price_fields(po, disp, m_props), C.price_fields(1 - po, disp, m_props)
                 for side_, f_ in (("Over", fo), ("Under", fu)):
                     for k_, lbl_ in (("Fair", "fair"), ("Margined", "book")):
                         if k_ in f_:
@@ -168,9 +168,8 @@ elif section == "Player props":
         st.plotly_chart(fig, width="stretch", key="pdist")
         lad = []
         for Lx in line_opts:
-            po = float((X > Lx).mean())
+            po, fo, fu = C.prop_fields(X, Lx, disp, m_props, m_lean)
             r = {"Line": Lx, "Over %": po}
-            fo, fu = C.price_fields(po, disp, m_props), C.price_fields(1 - po, disp, m_props)
             for side_, f_ in (("Over", fo), ("Under", fu)):
                 for k_, lbl_ in (("Fair", "fair"), ("Margined", "book")):
                     if k_ in f_:
@@ -180,11 +179,11 @@ elif section == "Player props":
                      column_config={"Over %": st.column_config.ProgressColumn("P(over)", min_value=0, max_value=1, format="percent")})
         st.caption(f"Expected: {G_.mean():.2f} G · {A_.mean():.2f} A · {(G_ + A_).mean():.2f} pts")
     st.caption("Points = goals + assists (no 2-pointers). Only dressed players are listed (12-man game roster). "
-               + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet)." if disp["view"] == "Prices" else
+               + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet), player means leaned +{m_lean:.0%}." if disp["view"] == "Prices" else
                   "Switch the sidebar to Prices for fair / book odds in the board."))
     from glg import boss_export as BX
     _bmeta = {"game_number": gn, "game_date": str(row.date)[:10] if row is not None else ""}
-    st.download_button("⬇️ Download BOSS file (all player props, this game)", data=BX.export_json(sim, P, m_props, _bmeta),
+    st.download_button("⬇️ Download BOSS file (all player props, this game)", data=BX.export_json(sim, P, m_props, _bmeta, lean=m_lean),
                        file_name=BX.suggest_filename(sim, _bmeta), mime="application/json",
                        help="Goals / assists / points X+ ladders with true and margined one-way prices, in the PLL BOSS Tool "
                             "import format. Upload it in the BOSS Tool to build the X+ markets.")

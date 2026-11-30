@@ -884,6 +884,37 @@ class DKMargin(float):
         return min(p + h / 2, 0.995), max(1 - p + h / 2, 1e-4)
 
 
+def lean_over_prob(x, line, lean=0.0):
+    """P(stat > line) for a player's simulated counts x, with the player's mean raised by `lean` (0.10 = +10%).
+
+    Pricing-only lean for over-only props: the shape of the simulated distribution is kept and only
+    the shift is applied, as the ratio of negative-binomial tails (the player's own sim var/mean)
+    at the leaned vs. the simulated mean. Applied on the smaller side (P or 1 - P) so it stays in (0, 1).
+    lean = 0 returns the plain simulated probability."""
+    from scipy.stats import nbinom, poisson
+    x = np.asarray(x, dtype=float)
+    k = int(np.floor(line)) + 1                       # over L.5 == X >= k
+    p = float((x >= k).mean())
+    mu = float(x.mean())
+    if not lean or mu <= 0:
+        return p
+    vm = float(x.var() / mu)
+
+    def sf(m):
+        if vm <= 1.0001:
+            return float(poisson.sf(k - 1, m))
+        q = 1 / vm
+        return float(nbinom.sf(k - 1, m * q / (1 - q), q))
+    base, new = sf(mu), sf(mu * (1 + lean))
+    if base <= 0 or base >= 1:
+        return float(np.clip(new, 1e-6, 1 - 1e-6))
+    if p <= 0.5:
+        out = p * new / base if p > 0 else new
+    else:
+        out = 1 - (1 - p) * (1 - new) / (1 - base)
+    return float(np.clip(out, 1e-6, 1 - 1e-6))
+
+
 class PropMargin(float):
     """One-way player-prop margin (X+ / over-only markets; each selection is its own yes bet).
 

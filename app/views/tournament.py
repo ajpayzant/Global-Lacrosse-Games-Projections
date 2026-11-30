@@ -77,8 +77,8 @@ else:
         if disp["view"] == "Projections":
             row.update({"P(over)": p, "10th pct": np.percentile(x, 10), "90th pct": np.percentile(x, 90)})
         else:
-            for side, q in (("Over", p), ("Under", 1 - p)):
-                pf = C.price_fields(q, disp, mp)
+            _, f_o, f_u = C.prop_fields(x, L, disp, mp, disp["margins"]["prop_lean"])
+            for side, pf in (("Over", f_o), ("Under", f_u)):
                 for k_ in ("Fair", "Margined"):
                     if k_ in pf:
                         row[f"{side} {k_}"] = pf[k_]

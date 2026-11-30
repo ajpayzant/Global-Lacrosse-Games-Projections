@@ -130,12 +130,17 @@ def sidebar():
              "props": E.PropMargin(st.number_input("Player props extra %", 0.0, 30.0, step=0.5, **keep("m_props_x", 0.0),
                                                    help="Props are priced one-way: each selection at DK's price for the same bet "
                                                         "(2+ goals = over 1.5), plus this extra % on top.") / 100),
+             "prop_lean": st.number_input("Player props over lean %", 0.0, 30.0, step=1.0, **keep("m_lean", 10.0),
+                                          help="Raises each player's expected goals / assists / points by this % before the "
+                                               "margin, for book prices only (fair prices stay the model's). Over-only props: "
+                                               "leaning high protects against under-projecting stars. Data check (Nov 2026): "
+                                               "model about 10-13% low on USA Pan-Am goal shares and 5+ goal games.") / 100,
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
              "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut", 30.0)) / 100,
              "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000))}
         st.caption("Two-way game lines (ML, spread, total) use DraftKings' margin curve: 30-cent line near even, ~6% hold to -500, "
                    "tapering on bigger favourites. Game lines % applies to the regulation 3-way. "
-                   "Player props are one-way: each selection at DK's price for the same bet, plus the extra %. "
+                   "Player props are one-way: each selection at DK's price for the same bet, plus the extra %, after the over lean. "
                    "Power method: book p = p^k, k set so each market sums to 1 + margin (more margin on longshots). "
                    "Outright prices are capped at the max price; true probabilities are never changed.")
     with sb.expander("Model settings", expanded=False):
@@ -231,6 +236,15 @@ def price_fields(p, disp, margin, book_p=None):
     if disp["price"] in ("Margined", "Fair + Margined"):
         out["Margined"] = fmt_odds(bp, disp["odds"])
     return out
+
+
+def prop_fields(x, line, disp, margin, lean):
+    """Over and under price columns for a player prop: fair from the simulation, book from the leaned over prob."""
+    p = float((np.asarray(x) > line).mean())
+    pl = E.lean_over_prob(x, line, lean)
+    fo = price_fields(p, disp, margin, float(E.margined([pl], margin)[0]))
+    fu = price_fields(1 - p, disp, margin, float(E.margined([1 - pl], margin)[0]))
+    return p, fo, fu
 
 
 def game_markets(sim, disp, margin, margin3=None):
