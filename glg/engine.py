@@ -884,8 +884,19 @@ class DKMargin(float):
         return min(p + h / 2, 0.995), max(1 - p + h / 2, 1e-4)
 
 
+LEAN_NONE_ABOVE = 0.50     # over lean is not applied when the true prob is at least this (1+, usually 2+)
+LEAN_FULL_BELOW = 0.25     # full over lean at or below this true prob (the long-odds rungs); linear in between
+
+
+def lean_weight(p):
+    """Share of the over lean applied at true prob p: 0 at >= LEAN_NONE_ABOVE, 1 at <= LEAN_FULL_BELOW."""
+    return float(np.clip((LEAN_NONE_ABOVE - p) / (LEAN_NONE_ABOVE - LEAN_FULL_BELOW), 0.0, 1.0))
+
+
 def lean_over_prob(x, line, lean=0.0):
-    """P(stat > line) for a player's simulated counts x, with the player's mean raised by `lean` (0.10 = +10%).
+    """P(stat > line) for a player's simulated counts x, with the player's mean raised by up to `lean` (0.10 = +10%).
+
+    The lean tapers with the odds (lean_weight): none on likely outcomes, full on the long shots.
 
     Pricing-only lean for over-only props: the shape of the simulated distribution is kept and only
     the shift is applied, as the ratio of negative-binomial tails (the player's own sim var/mean)
@@ -896,6 +907,7 @@ def lean_over_prob(x, line, lean=0.0):
     k = int(np.floor(line)) + 1                       # over L.5 == X >= k
     p = float((x >= k).mean())
     mu = float(x.mean())
+    lean = lean * lean_weight(p)
     if not lean or mu <= 0:
         return p
     vm = float(x.var() / mu)

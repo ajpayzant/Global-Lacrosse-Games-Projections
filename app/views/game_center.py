@@ -179,7 +179,7 @@ elif section == "Player props":
                      column_config={"Over %": st.column_config.ProgressColumn("P(over)", min_value=0, max_value=1, format="percent")})
         st.caption(f"Expected: {G_.mean():.2f} G · {A_.mean():.2f} A · {(G_ + A_).mean():.2f} pts")
     st.caption("Points = goals + assists (no 2-pointers). Only dressed players are listed (12-man game roster). "
-               + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet), player means leaned +{m_lean:.0%}." if disp["view"] == "Prices" else
+               + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet), long-odds rungs leaned up to +{m_lean:.0%} (none at 50%+ true chance)." if disp["view"] == "Prices" else
                   "Switch the sidebar to Prices for fair / book odds in the board."))
     from glg import boss_export as BX
     _bmeta = {"game_number": gn, "game_date": str(row.date)[:10] if row is not None else ""}

@@ -131,8 +131,10 @@ def sidebar():
                                                    help="Props are priced one-way: each selection at DK's price for the same bet "
                                                         "(2+ goals = over 1.5), plus this extra % on top.") / 100),
              "prop_lean": st.number_input("Player props over lean %", 0.0, 30.0, step=1.0, **keep("m_lean", 10.0),
-                                          help="Raises each player's expected goals / assists / points by this % before the "
-                                               "margin, for book prices only (fair prices stay the model's). Over-only props: "
+                                          help="Raises each player's expected goals / assists / points by up to this % before the "
+                                               "margin, for book prices only (fair prices stay the model's). Tapered by the odds: "
+                                               "none when the true chance is 50%+ (1+, usually 2+), full at 25% or less (the "
+                                               "long shots), phased in between. Over-only props: "
                                                "leaning high protects against under-projecting stars. Data check (Nov 2026): "
                                                "model about 10-13% low on USA Pan-Am goal shares and 5+ goal games.") / 100,
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
