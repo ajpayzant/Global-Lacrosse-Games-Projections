@@ -49,7 +49,8 @@ pl = players.copy()
 if kind in ("Top goalscorer", "Top points"):
     col = "p_top_goalscorer" if kind == "Top goalscorer" else "p_top_points"
     pl = pl.sort_values(col, ascending=False)
-    pl["book"] = C.E.book_probs(pl[col].values, mpf, cap)    # the whole field is one market; capped at the max price
+    # the whole field is one market: favourite lean, then margin, then the max-price cap (book prices only)
+    pl["book"] = C.E.book_probs(C.E.favourite_lean(pl[col].values, disp["margins"]["fav_lean"]), mpf, cap)
     view = pl[pl.nation.isin(tsel or C.NATIONS)]
     if search:
         view = view[view.player.str.contains(search, case=False)]
@@ -61,7 +62,8 @@ if kind in ("Top goalscorer", "Top points"):
     d = pd.DataFrame(rows)
     st.dataframe(d.style.format({"Probability": "{:.1%}", "True %": "{:.1%}", "Exp goals": "{:.1f}", "Exp points": "{:.1f}"}),
                  hide_index=True, width="stretch", height=640)
-    st.caption(f"Dead heats split. Players play 3 games, or 4 if their team reaches the final. Margin {mpf:.0%} (power method), "
+    st.caption(f"Dead heats split. Players play 3 games, or 4 if their team reaches the final. Favourite lean "
+               f"{disp['margins']['fav_lean']:.2f}, then margin {mpf:.0%} (power method), "
                f"prices capped at +{cap:,}. 40,000 tournament simulations; true probabilities below ~0.05% are not reliable.")
 else:
     X = G if kind == "Goals O/U" else G + A

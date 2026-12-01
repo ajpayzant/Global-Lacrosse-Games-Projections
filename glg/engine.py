@@ -781,7 +781,9 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
         winners.append(play(s1, s4) if not winners else play(s2, s3))
     w1, w2 = winners
     fw = fixed_winner(final_g) if final_g else None
-    win_f = np.full(n, fw) if fw is not None else play(w1, w2, rng.permutation(n))     # final: independent draw
+    # final: same sim row, so each player keeps his tournament rating draw for game 4. Within one sim the final
+    # pairing never repeats a semi pairing, so the pair simulations are independent of the semis already.
+    win_f = np.full(n, fw) if fw is not None else play(w1, w2)
     teams = pd.DataFrame({"nation": NATIONS,
                           "p_top_seed": [(order[:, 0] == i).mean() for i in range(4)],
                           "p_reach_final": [((w1 == i) | (w2 == i)).mean() for i in range(4)],
@@ -828,6 +830,20 @@ def power_margin(probs, margin):
         else:
             hi = k
     return np.clip(p ** ((lo + hi) / 2), 1e-6, 0.9999)
+
+
+def favourite_lean(p, gamma=1.0):
+    """Leader-market favourite lean for book prices: q_i proportional to p_i ** gamma, renormalised to the same total.
+
+    gamma > 1 moves probability from the long shots to the favourites (gamma 1 = no change). Used on the
+    top goalscorer / top points markets: in the 8 Championship Series leader races (2023-26) the pre-event
+    top three by prior-season PLL rate won 4, while the model gives its top three ~26% (goals) / ~32% (points).
+    True probabilities are not changed; the margin is applied after this."""
+    p = np.clip(np.asarray(p, dtype=float), 0.0, None)
+    if gamma == 1.0 or p.sum() <= 0:
+        return p
+    q = np.power(np.where(p > 0, p, 0.0), gamma)
+    return q * (p.sum() / q.sum())
 
 
 def cap_prob(p, max_american):

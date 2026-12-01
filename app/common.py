@@ -139,7 +139,12 @@ def sidebar():
                                                "model about 10-13% low on USA Pan-Am goal shares and 5+ goal games.") / 100,
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
              "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut", 30.0)) / 100,
-             "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000))}
+             "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000)),
+             "fav_lean": st.number_input("Top scorer / points favourite lean", 1.0, 2.0, step=0.05, **keep("m_fav", 1.3),
+                                         help="Book prices only: top goalscorer / top points probabilities are raised to this "
+                                              "power and renormalised before the margin, shifting price from long shots to "
+                                              "favourites (1.0 = off). Data: pre-event top 3 won 4 of 8 Championship Series "
+                                              "leader races; the model gives its top 3 about 26-32%.")}
         st.caption("Two-way game lines (ML, spread, total) use DraftKings' margin curve: 30-cent line near even, ~6% hold to -500, "
                    "tapering on bigger favourites. Game lines % applies to the regulation 3-way. "
                    "Player props are one-way: each selection at DK's price for the same bet, plus the extra %, after the over lean. "
