@@ -138,10 +138,10 @@ def sidebar():
                                                "leaning high protects against under-projecting stars. Data check (Nov 2026): "
                                                "model about 10-13% low on USA Pan-Am goal shares and 5+ goal games.") / 100,
              "futures": st.number_input("Team futures %", 0.0, 60.0, step=1.0, **keep("m_fut", 15.0)) / 100,
-             "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut2", 10.0)) / 100,
+             "player_futures": st.number_input("Player futures % (top scorer etc.)", 0.0, 80.0, step=1.0, **keep("m_pfut3", 5.0)) / 100,
              "max_odds": st.number_input("Max price (American, outrights)", 1000, 100000, step=500, **keep("m_max", 25000)),
              "leader_stress": st.number_input("Top scorer / points: projection stress %", 0.0, 50.0, step=5.0,
-                                              **keep("m_lstress", 20.0),
+                                              **keep("m_lstress2", 18.0),
                                               help="Book prices only: each player is priced as if his own tournament "
                                                    "projection were this % higher (others unchanged). Protects against "
                                                    "projection error; a +10% re-rating moved a player's top-scorer chance "
