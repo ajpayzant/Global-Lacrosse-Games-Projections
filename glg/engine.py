@@ -832,13 +832,43 @@ def power_margin(probs, margin):
     return np.clip(p ** ((lo + hi) / 2), 1e-6, 0.9999)
 
 
-def favourite_lean(p, gamma=1.0):
-    """Leader-market favourite lean for book prices: q_i proportional to p_i ** gamma, renormalised to the same total.
+def stressed_leader_probs(X, delta, seed=7):
+    """Book-side 'own projection stress' for a leader market (top goalscorer / top points).
 
-    gamma > 1 moves probability from the long shots to the favourites (gamma 1 = no change). Used on the
-    top goalscorer / top points markets: in the 8 Championship Series leader races (2023-26) the pre-event
-    top three by prior-season PLL rate won 4, while the model gives its top three ~26% (goals) / ~32% (points).
-    True probabilities are not changed; the margin is applied after this."""
+    X: simulated tournament totals (sims x players). For each player i, P(i finishes top) if player i ALONE
+    had +delta x his mean (added in whole units at random so the average shift is exact; dead heats split).
+    Every player gets his own bump, so the result sums to more than 1. A leader chance is very sensitive to
+    the player's own mean (re-running the tournament with one player's rating +10% moved his chance x1.4-1.6),
+    so this protects prices against projection error, most for the mid-range and long shots. This shift gets
+    ~90% of a true re-rating's effect (it does not widen the player's spread)."""
+    X = np.asarray(X, dtype=float)
+    if not delta:
+        srt = np.sort(X, axis=1)
+        mx = srt[:, -1:]
+        tie = X == mx
+        return (tie / tie.sum(axis=1, keepdims=True)).mean(0)
+    rng = np.random.default_rng(seed)
+    n, m = X.shape
+    srt = np.sort(X, axis=1)
+    top1, top2 = srt[:, -1], srt[:, -2]
+    arg = X.argmax(1)
+    out = np.zeros(m)
+    for i in range(m):
+        others = np.where(arg == i, top2, top1)               # best total among the other players
+        sh = delta * X[:, i].mean()
+        xi = X[:, i] + np.floor(sh) + (rng.random(n) < sh - np.floor(sh))
+        w = (xi > others).astype(float)
+        tie = (xi == others) & (xi > 0)
+        if tie.any():
+            cnt = (X[tie] == others[tie, None]).sum(1) - (X[tie, i] == others[tie]).astype(int)
+            w[tie] = 1.0 / (cnt + 1)
+        out[i] = w.mean()
+    return out
+
+
+def favourite_lean(p, gamma=1.0):
+    """q_i proportional to p_i ** gamma, renormalised to the same total. gamma < 1 flattens (moves price from the
+    favourites to the field), gamma > 1 favours the favourites, 1 = no change. Book prices only."""
     p = np.clip(np.asarray(p, dtype=float), 0.0, None)
     if gamma == 1.0 or p.sum() <= 0:
         return p
