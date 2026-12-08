@@ -455,6 +455,10 @@ def build_model(con, st: Settings, glg_results=None, glg_player_games=None):
             m = act & (P.nation == n_)
             ranks = {uid: i + 1 for i, uid in enumerate([u_ for u_ in order if u_ in set(P.loc[m, "player_uid"])])}
             if ranks:
+                # players not on the saved chart (a roster change after it was saved) go below everyone on it,
+                # in default order; falling back to their default rank could tie with a listed player
+                rest = P.loc[m & ~P.player_uid.isin(list(ranks))].sort_values("depth_rank_default").player_uid
+                ranks.update({uid: len(ranks) + i + 1 for i, uid in enumerate(rest)})
                 P.loc[m, "depth_rank"] = P.loc[m, "player_uid"].map(ranks).fillna(P.loc[m, "depth_rank_default"])
         nfield = P[act].groupby("nation").size()
         for n_ in dep:
