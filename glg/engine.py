@@ -943,7 +943,7 @@ def lean_weight(p):
     return float(np.clip((LEAN_NONE_ABOVE - p) / (LEAN_NONE_ABOVE - LEAN_FULL_BELOW), 0.0, 1.0))
 
 
-def lean_over_prob(x, line, lean=0.0):
+def lean_over_prob(x, line, lean=0.0, w=None):
     """P(stat > line) for a player's simulated counts x, with the player's mean raised by up to `lean` (0.10 = +10%).
 
     The lean tapers with the odds (lean_weight): none on likely outcomes, full on the long shots.
@@ -954,13 +954,14 @@ def lean_over_prob(x, line, lean=0.0):
     lean = 0 returns the plain simulated probability."""
     from scipy.stats import nbinom, poisson
     x = np.asarray(x, dtype=float)
+    w = np.full(len(x), 1 / len(x)) if w is None else np.asarray(w, dtype=float) / np.sum(w)   # draw weights (repricing)
     k = int(np.floor(line)) + 1                       # over L.5 == X >= k
-    p = float((x >= k).mean())
-    mu = float(x.mean())
+    p = float(w[x >= k].sum())
+    mu = float((w * x).sum())
     lean = lean * lean_weight(p)
     if not lean or mu <= 0:
         return p
-    vm = float(x.var() / mu)
+    vm = float((w * (x - mu) ** 2).sum() / mu)
 
     def sf(m):
         if vm <= 1.0001:
@@ -1027,3 +1028,52 @@ def load_overrides():
 def save_overrides(o):
     from glg import store
     store.write_json("overrides.json", o)
+
+
+# ----------------------------------------------------------------------------- repricing from one quoted line
+def tilt_weights(x, theta):
+    """Exponential tilt of a player's simulated draws: weight_i ~ exp(theta * x_i). theta > 0 moves his whole
+    distribution up, < 0 down; the simulated shape and the goals-assists link (same draws) are kept."""
+    z = theta * (np.asarray(x, dtype=float) - np.mean(x))
+    w = np.exp(z - z.max())
+    return w / w.sum()
+
+
+def solve_tilt(x, line, target_p, lo=-4.0, hi=4.0):
+    """theta such that the tilted P(x > line) = target_p (bisection; P is monotone in theta).
+    Returns (theta, achieved_p); the target is clipped to what the draws can reach."""
+    x = np.asarray(x, dtype=float)
+    over = x > line
+
+    def p_at(t):
+        return float(tilt_weights(x, t)[over].sum())
+    if not over.any():
+        return 0.0, 0.0
+    target_p = float(np.clip(target_p, p_at(lo), p_at(hi)))
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if p_at(mid) < target_p:
+            lo = mid
+        else:
+            hi = mid
+    t = (lo + hi) / 2
+    return t, p_at(t)
+
+
+def book_to_true_over(book_p, x, line, margin, lean=0.0, w0=None):
+    """Invert the book pricing of an over (lean then margin): the true over prob whose book price is book_p.
+    Searches the tilt directly so the lean's own dependence on the distribution is respected."""
+    x = np.asarray(x, dtype=float)
+
+    def book_at(t):
+        w = tilt_weights(x, t)
+        return float(margined([lean_over_prob(x, line, lean, w)], margin)[0])
+    lo, hi = -4.0, 4.0
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if book_at(mid) < book_p:
+            lo = mid
+        else:
+            hi = mid
+    t = (lo + hi) / 2
+    return t, float(tilt_weights(x, t)[x > line].sum())

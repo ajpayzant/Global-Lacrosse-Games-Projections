@@ -125,6 +125,90 @@ if section == "Game lines":
         cc[1].plotly_chart(fig, width="stretch")
 
 elif section == "Player props":
+    LINES = {"Goals": [0.5, 1.5, 2.5, 3.5, 4.5], "Assists": [0.5, 1.5, 2.5, 3.5], "Points": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]}
+
+    def _parse_price(txt, mode):
+        """Typed price -> probability in the chosen odds format (American -150 / +200, decimal 2.50, or % 60)."""
+        t = str(txt).strip().replace("%", "")
+        if not t:
+            return None
+        v = float(t)
+        if mode == "American":
+            if -100 < v < 100:
+                raise ValueError("American odds are -100 or lower, or +100 or higher")
+            return C.E.american_to_prob(v)
+        if mode == "Decimal":
+            if v <= 1:
+                raise ValueError("decimal odds must be above 1.00")
+            return 1 / v
+        return v / 100 if v > 1 else v
+
+    def reprice_panel(who, nat, G_, A_):
+        """Quote one over (fair or book) for this player; every other line is repriced from the same shift."""
+        st.markdown("---")
+        st.markdown(f"##### 🔁 Reprice {who} from one line")
+        st.caption("Set the price of one over and every goals / assists / points line for this player follows. The model's "
+                   "simulated draws for him are re-weighted (an exponential tilt) until that over hits your price, so his "
+                   "distribution keeps its shape and goals, assists and points stay consistent with each other. "
+                   "Book prices use the same margin and over lean as the board. Nothing is saved.")
+        mode = disp["odds"]
+        c1, c2, c3, c4 = st.columns([1.1, 0.9, 1.1, 1.2])
+        mk = c1.selectbox("Market", list(LINES), index=2, key=f"rp_mk_{who}")
+        ln = c2.selectbox("Over", LINES[mk], index=min(2, len(LINES[mk]) - 1), key=f"rp_ln_{who}_{mk}")
+        kind = c3.segmented_control("Price is", ["Book", "Fair"], default="Book", key=f"rp_kind_{who}") or "Book"
+        X0 = {"Goals": G_, "Assists": A_, "Points": G_ + A_}[mk]
+        cur_true = float((X0 > ln).mean())
+        cur_book = float(C.E.margined([C.E.lean_over_prob(X0, ln, m_lean)], m_props)[0])
+        cur = C.fmt_odds(cur_book if kind == "Book" else cur_true, mode)
+        txt = c4.text_input(f"Your {kind.lower()} price ({mode})", value="", placeholder=f"now {cur}", key=f"rp_px_{who}_{mk}_{ln}_{kind}")
+        try:
+            q = _parse_price(txt, mode)
+        except ValueError as e:
+            st.error(f"Could not read that price: {e}")
+            return
+        if q is None:
+            st.caption(f"Model now: {mk} over {ln} — fair {C.fmt_odds(cur_true, mode)}, book {C.fmt_odds(cur_book, mode)}. "
+                       "Type a price to reprice the ladder.")
+            return
+        if not 0 < q < 1:
+            st.error("The price must be a probability between 0 and 100%.")
+            return
+        if kind == "Book":
+            th, p_new = C.E.book_to_true_over(q, X0, ln, m_props, m_lean)
+        else:
+            th, p_new = C.E.solve_tilt(X0, ln, q)
+        w = C.E.tilt_weights(X0, th)
+        hit = C.E.margined([C.E.lean_over_prob(X0, ln, m_lean, w)], m_props)[0] if kind == "Book" else p_new
+        if abs(hit - q) > 0.005:
+            st.warning(f"That price is outside what this player's simulation can reach; the closest is "
+                       f"{C.fmt_odds(hit, mode)} and the ladder below uses it.")
+        Gm, Am = float((w * G_).sum()), float((w * A_).sum())
+        k = st.columns(3)
+        k[0].metric("Goals", f"{Gm:.2f}", f"{Gm - G_.mean():+.2f}")
+        k[1].metric("Assists", f"{Am:.2f}", f"{Am - A_.mean():+.2f}")
+        k[2].metric("Points", f"{Gm + Am:.2f}", f"{Gm + Am - (G_ + A_).mean():+.2f}")
+        rows_ = []
+        for mk2, L2 in LINES.items():
+            X = {"Goals": G_, "Assists": A_, "Points": G_ + A_}[mk2]
+            for L in L2:
+                p0 = float((X > L).mean()); p1 = float(w[X > L].sum())
+                b0 = float(C.E.margined([C.E.lean_over_prob(X, L, m_lean)], m_props)[0])
+                b1 = float(C.E.margined([C.E.lean_over_prob(X, L, m_lean, w)], m_props)[0])
+                if max(p0, p1) < 0.002:
+                    continue
+                rows_.append({"Market": mk2, "Over": L, "Model true": p0, "New true": p1,
+                              "Model fair": C.fmt_odds(p0, mode), "New fair": C.fmt_odds(p1, mode),
+                              "Model book": C.fmt_odds(b0, mode), "New book": C.fmt_odds(b1, mode),
+                              "Quoted": "◀" if (mk2 == mk and L == ln) else ""})
+        R = pd.DataFrame(rows_)
+        st.dataframe(R, hide_index=True, width="stretch", height=min(42 + 35 * len(R), 640),
+                     column_config={"Over": st.column_config.NumberColumn(format="%.1f"),
+                                    "Model true": st.column_config.NumberColumn(format="percent"),
+                                    "New true": st.column_config.ProgressColumn(min_value=0, max_value=1, format="percent"),
+                                    "Quoted": st.column_config.TextColumn("", width="small")})
+        st.download_button("⬇️ Download repriced ladder (CSV)", R.to_csv(index=False), file_name=f"reprice_{who.replace(' ', '_')}.csv",
+                           key=f"rp_dl_{who}")
+
     PI = P.set_index("player_uid")
     f1, f2, f3, f4 = st.columns([1.1, 1.3, 1.6, 1.1])
     stat = f1.segmented_control("Market", ["Goals", "Assists", "Points"], default="Points") or "Points"
@@ -178,6 +262,7 @@ elif section == "Player props":
         st.dataframe(pd.DataFrame(lad), hide_index=True, width="stretch",
                      column_config={"Over %": st.column_config.ProgressColumn("P(over)", min_value=0, max_value=1, format="percent")})
         st.caption(f"Expected: {G_.mean():.2f} G · {A_.mean():.2f} A · {(G_ + A_).mean():.2f} pts")
+    reprice_panel(who, nat, G_, A_)
     st.caption("Points = goals + assists (no 2-pointers). Only dressed players are listed (12-man game roster). "
                + (f"Book prices: {C.margin_label(m_props)} (each side priced as its own bet), long-odds rungs leaned up to +{m_lean:.0%} (none at 50%+ true chance)." if disp["view"] == "Prices" else
                   "Switch the sidebar to Prices for fair / book odds in the board."))
