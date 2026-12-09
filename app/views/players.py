@@ -6,13 +6,13 @@ import common as C
 settings, disp = C.sidebar()
 P, T, env, meta = C.model(settings)
 sch = C.schedule()
+_res = C.results()
+_done = set(_res.game_number.astype(int)) if len(_res) else set()
 C.page("Player Projections", "Per-game projections for every upcoming game · ratings and where they come from")
 if _done:
     st.caption("Completed games (" + ", ".join(f"G{g}" for g in sorted(_done)) + ") are not projected; their results and box "
                "scores are in the ratings. See Game Center for final scores.")
 
-_res = C.results()
-_done = set(_res.game_number.astype(int)) if len(_res) else set()
 games = [r for r in sch.itertuples() if r.home != "TBD" and int(r.game_number) not in _done]   # completed games are not projected
 f1, f2, f3, f4 = st.columns([1.6, 1.4, 1.4, 1.2])
 gsel = f1.selectbox("Game", ["All scheduled games"] + [f"G{int(r.game_number)} · {r.home} vs {r.away}" for r in games])
