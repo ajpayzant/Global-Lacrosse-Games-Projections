@@ -33,10 +33,16 @@ _first_open = next((i for i, (k_, v_) in enumerate(labels.items()) if not k_.sta
 pick = c1.selectbox("Game", list(labels), index=_first_open, label_visibility="collapsed")
 h, a, gn = labels[pick]
 row = next((r for r in games if gn is not None and int(r.game_number) == gn), None)
-sim = C.game(settings, h, a, gn)               # always simulated in the scheduled orientation (game overrides are by side)
 final = None
-if done is not None and gn in done.index:
+is_final = done is not None and gn is not None and gn in done.index
+if is_final:
     final = f"{done.loc[gn, 'home']} {int(done.loc[gn, 'home_goals'])} – {int(done.loc[gn, 'away_goals'])} {done.loc[gn, 'away']}"
+    # completed game: everything below is the PRE-MATCH projection (model without this game's or later games' data)
+    sim = C.game_before(settings, h, a, gn)
+    P_pre, *_ = C.model_before(settings, gn)
+else:
+    sim = C.game(settings, h, a, gn)           # always simulated in the scheduled orientation (game overrides are by side)
+    P_pre = P
 if c2.toggle("Swap sides", False):
     h, a = a, h
     sim = C.swap_sim(sim)
@@ -44,34 +50,104 @@ g = C.E.game_summary(sim)
 sp, tl = C.E.main_lines(sim)
 if final:
     st.markdown(f"<div class='card' style='border-left:6px solid #16A34A;background:#F0FDF4;margin-bottom:10px'>"
-                f"<b style='color:#166534'>FINAL · {final}</b><br><span class='note'>This game is over and is now used by the model "
-                f"(team ratings, scoring environment and player shares for the remaining games). The card below is the model's "
-                f"projection for it with today's ratings, for reference.</span></div>", unsafe_allow_html=True)
+                f"<b style='color:#166534'>FINAL · {final}</b><br><span class='note'>Projections on this page are the "
+                f"<b>pre-match</b> projections: the model as it stood before this game, using only games played earlier "
+                f"(with your current overrides and settings). This game's result is in the ratings for the games after it. "
+                f"See <b>Pre-match vs actual</b> below for the team and player comparison.</span></div>", unsafe_allow_html=True)
 C.match_card(h, a, g, sp, tl, final)
-if final:
-    _b = C.pbox()
-    if _b is not None and len(_b) and gn in set(_b.game_number.astype(int)):
-        with st.expander("Actual box score", expanded=True):
-            PI_ = P.set_index("player_uid")
-            bx = _b[_b.game_number.astype(int) == gn].copy()
-            bx["Team"] = bx.player_uid.map(PI_.nation).map(C.ABBR)
-            bx["Player"] = bx.player_uid.map(PI_.player)
-            bx["Pts"] = bx.g + bx.a
-            cols_ = [c_ for c_ in ("Team", "Player", "g", "a", "Pts", "shots", "touches", "saves", "goals_against") if c_ in bx]
-            st.dataframe(bx[cols_].sort_values(["Team", "Pts"], ascending=[True, False]), hide_index=True, width="stretch",
-                         column_config={"g": "G", "a": "A", "shots": "Shots", "touches": "Touches", "saves": "Saves",
-                                        "goals_against": "GA"})
-    else:
-        st.caption("Player box score for this game is not loaded yet (it comes from the PLL stats API via the 'GLG results "
-                   "update' Action).")
 st.write("")
 
-section = st.segmented_control("Section", ["Game lines", "Player props", "Lineups", "Distributions"], default="Game lines",
-                               label_visibility="collapsed") or "Game lines"
+_secs = (["Pre-match vs actual"] if final else []) + ["Game lines", "Player props", "Lineups", "Distributions"]
+section = st.segmented_control("Section", _secs, default=_secs[0], key=f"gc_sec_{gn}_{bool(final)}",
+                               label_visibility="collapsed") or _secs[0]
 m_game, m_props, m_3way = disp["margins"]["game"], disp["margins"]["props"], disp["margins"]["game3"]
 m_lean = disp["margins"]["prop_lean"]
 
-if section == "Game lines":
+if section == "Pre-match vs actual":
+    ah, aa = int(done.loc[gn, "home_goals"]), int(done.loc[gn, "away_goals"])
+    if done.loc[gn, "home"] != h:                      # sides swapped in the view
+        ah, aa = aa, ah
+    gh_, ga_ = sim["gh"], sim["ga"]
+    mg, tt = gh_ - ga_, gh_ + ga_
+    pct = lambda x, v: float((x < v).mean() + 0.5 * (x == v).mean())
+    win_side = h if ah > aa else a
+    p_win = float((gh_ > ga_).mean()) if ah > aa else float((ga_ > gh_).mean())
+    st.markdown("##### Team")
+    trows = [
+        {"": f"{h} goals", "Pre-match proj": gh_.mean(), "80% range": f"{np.percentile(gh_, 10):.0f}–{np.percentile(gh_, 90):.0f}",
+         "Actual": ah, "Diff": ah - gh_.mean(), "Percentile": pct(gh_, ah)},
+        {"": f"{a} goals", "Pre-match proj": ga_.mean(), "80% range": f"{np.percentile(ga_, 10):.0f}–{np.percentile(ga_, 90):.0f}",
+         "Actual": aa, "Diff": aa - ga_.mean(), "Percentile": pct(ga_, aa)},
+        {"": "Total", "Pre-match proj": tt.mean(), "80% range": f"{np.percentile(tt, 10):.0f}–{np.percentile(tt, 90):.0f}",
+         "Actual": ah + aa, "Diff": ah + aa - tt.mean(), "Percentile": pct(tt, ah + aa)},
+        {"": f"Margin ({h})", "Pre-match proj": mg.mean(), "80% range": f"{np.percentile(mg, 10):+.0f} to {np.percentile(mg, 90):+.0f}",
+         "Actual": ah - aa, "Diff": ah - aa - mg.mean(), "Percentile": pct(mg, ah - aa)}]
+    k = st.columns(4)
+    k[0].metric("Winner", win_side, f"pre-match win chance {p_win:.0%}", delta_color="off")
+    k[1].metric("Pre-match spread", f"{C.ABBR.get(h, h)} {sp:+.1f}" if sp < 0 else f"{C.ABBR.get(a, a)} {-sp:+.1f}",
+                "covered" if (ah - aa) + sp > 0 else "not covered", delta_color="off")
+    k[2].metric("Pre-match total", f"{tl}", "OVER" if ah + aa > tl else "UNDER", delta_color="off")
+    k[3].metric("Overtime", "–", f"pre-match OT chance {sim['ot'].mean():.0%}", delta_color="off")
+    st.dataframe(pd.DataFrame(trows), hide_index=True, width="stretch",
+                 column_config={"Pre-match proj": st.column_config.NumberColumn(format="%.1f"),
+                                "Diff": st.column_config.NumberColumn("Actual − proj", format="%+.1f"),
+                                "Percentile": st.column_config.ProgressColumn("Where actual fell in the sim", min_value=0, max_value=1,
+                                                                              format="percent")})
+    st.markdown("##### Players")
+    _b = C.pbox()
+    bx = _b[_b.game_number.astype(int) == gn] if _b is not None and len(_b) else None
+    PI_ = P_pre.set_index("player_uid")
+    prow = []
+    for side in ("home", "away"):
+        G, A = sim[f"{side}_goals"], sim[f"{side}_assists"]
+        for j, u in enumerate(sim[f"{side}_uids"]):
+            act = bx[bx.player_uid == u] if bx is not None else None
+            ag = int(act.g.sum()) if act is not None and len(act) else None
+            aa_ = int(act.a.sum()) if act is not None and len(act) else None
+            pts = G[:, j] + A[:, j]
+            prow.append({"Team": C.ABBR[sim[side]], "Player": PI_.player.get(u, u), "Proj G": G[:, j].mean(), "G": ag,
+                         "Proj A": A[:, j].mean(), "A": aa_, "Proj Pts": pts.mean(),
+                         "Pts": None if ag is None else ag + aa_,
+                         "Pts diff": None if ag is None else ag + aa_ - pts.mean(),
+                         "P(1+ G)": float((G[:, j] >= 1).mean()), "P(2+ G)": float((G[:, j] >= 2).mean()),
+                         "P(3+ Pts)": float((pts >= 3).mean()),
+                         "Hit": "" if ag is None else " ".join(x for x, ok in (("1+G", ag >= 1), ("2+G", ag >= 2), ("3+P", ag + aa_ >= 3)) if ok)})
+    if bx is not None and len(bx):        # players with stats who were not projected to dress
+        proj_u = set(sim["home_uids"]) | set(sim["away_uids"])
+        Pall = P.set_index("player_uid")
+        for u, x in bx.groupby("player_uid")[["g", "a"]].sum().iterrows():
+            if u not in proj_u and Pall.pos.get(u) != "G":
+                prow.append({"Team": C.ABBR.get(Pall.nation.get(u), ""), "Player": f"{Pall.player.get(u, u)} (not projected to dress)",
+                             "Proj G": 0.0, "G": int(x.g), "Proj A": 0.0, "A": int(x.a), "Proj Pts": 0.0, "Pts": int(x.g + x.a),
+                             "Pts diff": float(x.g + x.a), "P(1+ G)": 0.0, "P(2+ G)": 0.0, "P(3+ Pts)": 0.0, "Hit": ""})
+    PR = pd.DataFrame(prow).sort_values(["Team", "Proj Pts"], ascending=[True, False])
+    if bx is not None and len(bx):
+        PR.loc[PR.G.isna(), "Hit"] = "did not play"
+    PR = PR.astype({c_: "Float64" for c_ in ("G", "A", "Pts", "Pts diff")})
+    st.dataframe(PR, hide_index=True, width="stretch", height=min(42 + 35 * len(PR), 860),
+                 column_config={**{c_: st.column_config.NumberColumn(format="%.2f") for c_ in ("Proj G", "Proj A", "Proj Pts")},
+                                **{c_: st.column_config.NumberColumn(format="%d") for c_ in ("G", "A", "Pts")},
+                                "Pts diff": st.column_config.NumberColumn("Pts − proj", format="%+.2f"),
+                                **{c_: st.column_config.NumberColumn(format="percent") for c_ in ("P(1+ G)", "P(2+ G)", "P(3+ Pts)")},
+                                "Hit": st.column_config.TextColumn("Hit (actual)")})
+    if bx is None or not len(bx):
+        st.info("Player box score for this game is not loaded yet; actual player stats appear here once the 'GLG results "
+                "update' Action has pulled it from the PLL stats API.")
+    else:
+        hp = PR[PR.G.notna() & ~PR.Player.str.contains("not projected")]
+        st.caption(f"Players: goals MAE {(hp.G - hp['Proj G']).abs().mean():.2f}, assists MAE {(hp.A - hp['Proj A']).abs().mean():.2f}, "
+                   f"points MAE {(hp.Pts - hp['Proj Pts']).abs().mean():.2f}. Pre-match 2+ goal chances summed to "
+                   f"{hp['P(2+ G)'].sum():.1f} expected hits; actual {int((hp.G >= 2).sum())}.")
+    # goalies
+    if bx is not None and "saves" in bx and bx.saves.notna().any():
+        gk = bx[bx.player_uid.map(P.set_index("player_uid").pos) == "G"]
+        if len(gk):
+            st.markdown("##### Goalies (actual)")
+            st.dataframe(pd.DataFrame({"Team": gk.player_uid.map(P.set_index("player_uid").nation).map(C.ABBR),
+                                       "Goalie": gk.player_uid.map(P.set_index("player_uid").player),
+                                       "Saves": gk.saves, "GA": gk.goals_against}), hide_index=True, width="stretch")
+
+elif section == "Game lines":
     if disp["view"] == "Prices":
         gh, ga = sim["gh"], sim["ga"]
         marg, tot = gh - ga, gh + ga
@@ -241,7 +317,7 @@ elif section == "Player props":
         st.download_button("⬇️ Download repriced ladder (CSV)", R.to_csv(index=False), file_name=f"reprice_{who.replace(' ', '_')}.csv",
                            key=f"rp_dl_{who}")
 
-    PI = P.set_index("player_uid")
+    PI = P_pre.set_index("player_uid")
     f1, f2, f3, f4 = st.columns([1.1, 1.3, 1.6, 1.1])
     stat = f1.segmented_control("Market", ["Goals", "Assists", "Points"], default="Points") or "Points"
     team = f2.segmented_control("Team", ["Both", C.ABBR[h], C.ABBR[a]], default="Both") or "Both"
@@ -300,7 +376,7 @@ elif section == "Player props":
                   "Switch the sidebar to Prices for fair / book odds in the board."))
     from glg import boss_export as BX
     _bmeta = {"game_number": gn, "game_date": str(row.date)[:10] if row is not None else ""}
-    st.download_button("⬇️ Download BOSS file (all player props, this game)", data=BX.export_json(sim, P, m_props, _bmeta, lean=m_lean),
+    st.download_button("⬇️ Download BOSS file (all player props, this game)", data=BX.export_json(sim, P_pre, m_props, _bmeta, lean=m_lean),
                        file_name=BX.suggest_filename(sim, _bmeta), mime="application/json",
                        help="Goals / assists / points X+ ladders with true and margined one-way prices, in the PLL BOSS Tool "
                             "import format. Upload it in the BOSS Tool to build the X+ markets.")

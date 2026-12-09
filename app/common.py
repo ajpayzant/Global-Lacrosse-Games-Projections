@@ -199,6 +199,34 @@ def model(settings):
     return _model(*_keys(settings))
 
 
+def _order_key(g):
+    """(date, local start time) of a game number, to know which games were played before another."""
+    s = pd.read_csv(GLG / "glg_mens_schedule.csv").set_index("game_number")
+    return (str(s.loc[int(g), "date"]), str(s.loc[int(g), "local_time_ET"])) if int(g) in s.index else ("9999", "99")
+
+
+def _keys_before(settings, game_number):
+    """Cache keys for the model as it stood before `game_number` started: only results and box scores of games
+    played earlier (same overrides and settings as now)."""
+    r, b = results(), pbox()
+    k0 = _order_key(game_number)
+    if len(r):
+        r = r[[_order_key(g) < k0 for g in r.game_number]]
+    if b is not None and len(b):
+        b = b[[_order_key(g) < k0 for g in b.game_number]]
+    return json.dumps(settings, sort_keys=True), (r.to_json() if len(r) else ""), (b.to_json() if b is not None and len(b) else "")
+
+
+def model_before(settings, game_number):
+    """Player / team model with only the data available before this game (pre-match projection)."""
+    return _model(*_keys_before(settings, game_number))
+
+
+def game_before(settings, home, away, game_number):
+    """The game simulated with the pre-match model: what the tool projected before this game's data came in."""
+    return _game(*_keys_before(settings, game_number), home, away, game_number)
+
+
 @st.cache_data(show_spinner="Simulating…", max_entries=64)
 def _game(sk, rk, bk, home, away, game_number):
     s = E.Settings(**json.loads(sk))
