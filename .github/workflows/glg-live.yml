@@ -5,12 +5,14 @@ name: GLG results update
 #   - automatic: once a night after the day's games (05:00 UTC = midnight ET), Dec 9-14
 #   - manual:    Actions tab -> "GLG results update" -> Run workflow
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   PLL_BEARER_TOKEN   PLL stats API token
+#   PLL_BEARER_TOKEN   PLL stats API token (optional: without it, scores come from the public schedule page
+#                      and there are no player box scores)
 #   GLG_GIST_ID        id of the private Gist the app saves to
 #   GLG_GITHUB_TOKEN   token with the "gist" scope
 on:
   schedule:
-    - cron: '0 5 9-14 12 *'
+    - cron: '0 5 9-14 12 *'      # nightly after the day's games
+    - cron: '30 0,1,2,3 9-14 12 *' # and through the evening sessions (games ~5:30 / 7:30 pm ET)
   workflow_dispatch:
 
 permissions:
@@ -38,11 +40,15 @@ jobs:
       - name: Check secrets
         run: |
           missing=""
-          [ -z "$PLL_BEARER_TOKEN" ] && missing="$missing PLL_BEARER_TOKEN"
+          [ -z "$PLL_BEARER_TOKEN" ] && echo "::warning::PLL_BEARER_TOKEN not set - scores only (public page), no player box scores"
           [ -z "$GLG_GIST_ID" ] && missing="$missing GLG_GIST_ID"
           [ -z "$GLG_GITHUB_TOKEN" ] && missing="$missing GLG_GITHUB_TOKEN"
           if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
-      - name: Scrape PLL stats API
+      - name: Scrape PLL stats API (scores + player box scores)
+        if: env.PLL_BEARER_TOKEN != ''
+        continue-on-error: true
         run: python scripts/scrape_glg_live.py
+      - name: Scores from the public schedule page (fills games the API has not finalised)
+        run: python glg/public_results.py glg_live
       - name: Merge into the app's saved data (Gist)
         run: python glg/live_sync.py glg_live

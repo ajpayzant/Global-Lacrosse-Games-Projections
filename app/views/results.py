@@ -20,6 +20,25 @@ if ls_:
                + (f" · unmatched players: {', '.join(ls_['unmatched_players'])}" if ls_.get("unmatched_players") else ""))
 else:
     st.info("No automatic update has run yet.")
+if st.button("🔄 Fetch latest results now", type="primary",
+             help="Reads final scores from the public PLL schedule page and applies them (no token needed). "
+                  "Player box scores come from the nightly GitHub Action (PLL stats API)."):
+    import tempfile
+    from glg import live_sync, public_results
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            rows = public_results.write(td, merge_api=False)
+            res_ = live_sync.apply(td)
+        st.cache_data.clear()
+        fin = [r for r in rows if str(r["status"]) == "3"]
+        st.session_state["fetch_msg"] = (f"Finals applied: " + (", ".join(f"G{r['game_number']} {r['home_id']} {r['home_goals']}-"
+                                         f"{r['away_goals']} {r['away_id']}" for r in fin) or "none yet")
+                                         + (f" · matchups filled: {res_['matchups_filled']}" if res_.get("matchups_filled") else ""))
+    except Exception as e:
+        st.session_state["fetch_msg"] = f"Could not fetch results: {e!r}"
+    st.rerun()
+if st.session_state.get("fetch_msg"):
+    st.info(st.session_state.pop("fetch_msg"))
 st.caption("The GitHub Action 'GLG results update' scrapes completed games from the PLL stats API every night after the "
            "day's games (and on demand: repo → Actions → GLG results update → Run workflow) and merges finals and player box "
            "scores here. Manual entries below still work and are kept for games the scrape has not finalised.")

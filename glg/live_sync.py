@@ -87,7 +87,9 @@ def apply(src_dir="glg_live"):
     if len(live):
         live["home_n"] = [_nation(i, n) for i, n in zip(live.get("home_id", live.home), live.home)]
         live["away_n"] = [_nation(i, n) for i, n in zip(live.get("away_id", live.away), live.away)]
-        out["unmatched_teams"] = sorted(set(live.home[live.home_n.isna()].astype(str)) | set(live.away[live.away_n.isna()].astype(str)))
+        named = lambda c: live[c].notna() & (live[c].astype(str).str.strip() != "")      # knockout games are blank until seeded
+        out["unmatched_teams"] = sorted(set(live.home[live.home_n.isna() & named("home")].astype(str))
+                                        | set(live.away[live.away_n.isna() & named("away")].astype(str)))
         for r in live[live.home_n.notna() & live.away_n.notna()].itertuples():
             g = int(r.game_number)
             if g not in cur.index:
