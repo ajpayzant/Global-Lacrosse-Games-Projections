@@ -770,7 +770,11 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
     n = n or max(st.n_sims, 40000)       # futures need resolution in the tails
     rng = np.random.default_rng(st.seed + 99)
     done = {} if glg_results is None or not len(glg_results) else {int(r.game_number): r for r in glg_results.itertuples()}
-    uids = P[P.active & (P.pos != "G")].player_uid.values
+    banked = set()
+    if glg_player_games is not None and len(glg_player_games):
+        banked = set(glg_player_games[glg_player_games.g.fillna(0) + glg_player_games.a.fillna(0) > 0].player_uid)
+    # active field players + anyone ruled OUT who already has GLG goals / assists (they keep them in the leader race)
+    uids = P[(P.pos != "G") & (P.active | P.player_uid.isin(banked))].player_uid.values
     ui = {u: i for i, u in enumerate(uids)}
     mult = player_multipliers(P, st, n)
     tot_g = np.zeros((n, len(uids)), dtype=np.int32)
@@ -802,7 +806,9 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
         h, a = ALIAS.get(r.home_team, r.home_team), ALIAS.get(r.away_team, r.away_team)
         if int(r.game_number) in done:
             d = done[int(r.game_number)]
-            gh, ga = np.full(n, int(d.home_goals)), np.full(n, int(d.away_goals))
+            # the stored result may list the teams the other way round from the schedule (PLL feed orientation)
+            hg_, ag_ = (d.home_goals, d.away_goals) if str(d.home) != a else (d.away_goals, d.home_goals)
+            gh, ga = np.full(n, int(hg_)), np.full(n, int(ag_))
         else:
             s = game_with_players(T, P, env, st, h, a, int(r.game_number), n, mult)
             gh, ga = s["gh"], s["ga"]
@@ -818,7 +824,7 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
             pair[(i, j)] = game_with_players(T, P, env, st, NATIONS[i], NATIONS[j], 100 + i * 4 + j, n, mult)
 
     def play(x, y, perm=None):
-        win = np.empty(n, dtype=int)
+        win = np.full(n, -1, dtype=int)
         for (i, j), s in pair.items():
             m = ((x == i) & (y == j)) | ((x == j) & (y == i))
             if not m.any():
@@ -847,12 +853,21 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
         d = done.get(gnum)
         if d is None or str(d.home) not in idx_of:
             return None
+        if d.home_goals == d.away_goals:
+            return None                                   # a tie can't be final in sixes: treat as not decided
         return idx_of[d.home] if d.home_goals > d.away_goals else idx_of[d.away]
     semis = sorted(g_ for g_ in ko if str(ko[g_].stage).lower().startswith("semi"))
     final_g = next((g_ for g_ in ko if str(ko[g_].stage).lower().startswith("final")), None)
     winners = []
-    for gnum, (x_, y_) in zip(semis, ((s1, s4), (s2, s3))):
-        km = known(gnum)
+    pairs = [(s1, s4), (s2, s3)]
+    kms = [known(g_) for g_ in semis[:2]]
+    if len(kms) == 2 and (kms[0] is None) != (kms[1] is None):
+        # one semi known, the other TBD: the other semi is the two teams not in the known one (seeding rule unpublished)
+        ki = 0 if kms[0] else 1
+        rest = [idx_of[t] for t in NATIONS if t not in kms[ki]]
+        kms[1 - ki] = (NATIONS[rest[0]], NATIONS[rest[1]])
+    for k_, (gnum, (x_, y_)) in enumerate(zip(semis, pairs)):
+        km = kms[k_] if k_ < len(kms) else None
         if km:
             x_, y_ = np.full(n, idx_of[km[0]]), np.full(n, idx_of[km[1]])
         fw = fixed_winner(gnum)
@@ -863,6 +878,9 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
     fw = fixed_winner(final_g) if final_g else None
     # final: same sim row, so each player keeps his tournament rating draw for game 4. Within one sim the final
     # pairing never repeats a semi pairing, so the pair simulations are independent of the semis already.
+    kf = known(final_g) if final_g else None
+    if kf and fw is None:
+        w1, w2 = np.full(n, idx_of[kf[0]]), np.full(n, idx_of[kf[1]])
     win_f = np.full(n, fw) if fw is not None else play(w1, w2)
     teams = pd.DataFrame({"nation": NATIONS,
                           "p_top_seed": [(order[:, 0] == i).mean() for i in range(4)],

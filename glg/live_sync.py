@@ -111,6 +111,10 @@ def apply(src_dir="glg_live"):
             team_of[(int(r.game_number), str(r.home_id))] = r.home_n
             team_of[(int(r.game_number), str(r.away_id))] = r.away_n
         rows = []
+        # a player counts as having played only with some activity (the API can list dressed-but-unused players at 0)
+        act_cols = [c for c in ("goals", "assists", "shots", "touches", "ground_balls", "turnovers", "saves", "goals_against") if c in box]
+        if act_cols:
+            box = box[box[act_cols].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1) > 0]
         for b in box.itertuples():
             nat = _nation(b.team) or team_of.get((int(b.game_number), str(b.team)))
             pid = f"PLL:{str(b.official_id).zfill(6)}" if pd.notna(b.official_id) and str(b.official_id).isdigit() else None

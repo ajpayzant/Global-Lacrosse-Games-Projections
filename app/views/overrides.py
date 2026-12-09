@@ -10,7 +10,8 @@ ov = C.E.load_overrides()
 ov.setdefault("team", {}); ov.setdefault("player", {}); ov.setdefault("game", {})
 
 C.page("Ratings & Overrides", "Manual adjustments apply to every game, prop and tournament market until cleared")
-st.caption("Overrides are saved to data/glg/overrides.json and apply everywhere (games, props, tournament) until cleared.")
+st.caption(f"Overrides are saved to {'the shared GitHub Gist (everyone using this app sees them)' if C.S.backend() == 'gist' else 'data/glg/overrides.json on this computer'} and apply everywhere (games, props, tournament) until cleared. "
+           "See all overrides affecting a team on Depth Chart → Overrides in effect.")
 
 # ------------------------------------------------------------------ environment
 st.subheader("Scoring environment")
@@ -120,7 +121,8 @@ if b[0].button("💾 Save overrides", type="primary"):
     st.cache_data.clear()
     st.success("Saved.")
     st.rerun()
-if b[1].button("Clear ALL overrides"):
+_confirm = b[1].checkbox("Confirm: clear ALL overrides (ratings, depth charts, usage, lineups)", key="ov_clear_ok")
+if b[1].button("Clear ALL overrides", disabled=not _confirm):
     C.E.save_overrides({})
     st.cache_data.clear()
     st.rerun()

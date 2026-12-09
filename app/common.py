@@ -44,6 +44,7 @@ h2, h3 {font-weight: 680; letter-spacing: -0.01em; color:#0F172A;}
 .bar div {height:100%;}
 .barlbl {display:flex; justify-content:space-between; font-size:.8rem; color:#475569; margin-top:4px;}
 .kpis {display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-top:14px;}
+@media (max-width: 900px) { .kpis {grid-template-columns:repeat(2,1fr);} .match {flex-wrap:wrap;} }
 .kpi {background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:10px 14px;}
 .kpi .l {font-size:.72rem; color:#64748B; text-transform:uppercase; letter-spacing:.06em; font-weight:650;}
 .kpi .v {font-size:1.25rem; font-weight:750; color:#0F172A; margin-top:2px;}
@@ -125,7 +126,8 @@ def sidebar():
     odds = sb.segmented_control("Odds format", ["American", "Decimal", "Prob"], **keep("odds", "American")) or "American"
     price = sb.segmented_control("Price", ["Fair", "Margined", "Fair + Margined"], **keep("price", "Fair + Margined")) or "Fair + Margined"
     with sb.expander("Margins", expanded=False):
-        pct = st.number_input("Game lines %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5)) / 100
+        pct = st.number_input("Regulation 3-way %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5),
+                              help="Margin on the regulation 3-way only. Moneyline, spread and total use the DK curve.") / 100
         m = {"game": E.DKMargin(), "game3": pct,
              "props": E.PropMargin(st.number_input("Player props extra %", 0.0, 30.0, step=0.5, **keep("m_props_x", 0.0),
                                                    help="Props are priced one-way: each selection at DK's price for the same bet "
@@ -176,12 +178,21 @@ def sidebar():
                 + (f"<br>Last update: {_ls.get('synced_utc', '?')[:16].replace('T', ' ')} UTC" if _ls else "") + "</div>",
                 unsafe_allow_html=True)
     ov = E.load_overrides()
+    if ov.get("env_goals"):
+        sb.warning(f"Scoring environment forced to {float(ov['env_goals']):.2f} goals/team (Ratings & Overrides): "
+                   "the pre-GLG slider and GLG results do not move it.")
     n_ov = sum(len(v) if isinstance(v, dict) else 1 for k_, v in ov.items() if v)
     if n_ov:
         sb.warning(f"{n_ov} manual override(s) active")
     settings = dict(env_goals_prior=env, strength_sd=ssd, k_results=kr, worlds_weight=ww, k_update=ku,
                     n_sims=int(sims), overrides=ov)
     return settings, dict(view=view, odds=odds, price=price, margins=m)
+
+
+def _raw_results_key():
+    """Raw results file (incl. semi / final matchups with no score yet), so caches refresh when matchups are filled."""
+    r = S.read_csv(RES_NAME)
+    return "" if r is None else r.to_json()
 
 
 def _keys(settings):
@@ -248,7 +259,7 @@ def swap_sim(sim):
 
 
 @st.cache_data(show_spinner="Simulating tournament…")
-def _tourn(sk, rk, bk):
+def _tourn(sk, rk, bk, raw_key=""):
     s = E.Settings(**json.loads(sk))
     P, T, env, _ = _model(sk, rk, bk)
     return E.tournament(T, P, env, s, schedule(), pd.read_json(io.StringIO(rk)) if rk else None,
@@ -256,7 +267,7 @@ def _tourn(sk, rk, bk):
 
 
 def tournament(settings):
-    return _tourn(*_keys(settings))
+    return _tourn(*_keys(settings), _raw_results_key())
 
 
 # ------------------------------------------------------------------ pricing

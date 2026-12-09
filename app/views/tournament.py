@@ -46,6 +46,13 @@ tsel = f2.pills("Teams", C.NATIONS, selection_mode="multi", default=C.NATIONS, l
 search = f3.text_input("Search", "", placeholder="Search player…", label_visibility="collapsed")
 G, A, uids = raw["goals"], raw["assists"], raw["uids"]
 pl = players.copy()
+_bx = C.pbox()
+if _bx is not None and len(_bx):
+    _bk = _bx.groupby("player_uid")[["g", "a"]].sum()
+    pl["banked_g"] = pl.player_uid.map(_bk.g).fillna(0)
+    pl["banked_p"] = pl.player_uid.map(_bk.g + _bk.a).fillna(0)
+else:
+    pl["banked_g"], pl["banked_p"] = 0.0, 0.0
 if kind in ("Top goalscorer", "Top points"):
     col = "p_top_goalscorer" if kind == "Top goalscorer" else "p_top_points"
     pl = pl.sort_values(col, ascending=False)
@@ -59,13 +66,18 @@ if kind in ("Top goalscorer", "Top points"):
         view = view[view.player.str.contains(search, case=False)]
     rows = []
     for r in view.itertuples():
-        base = {"Player": r.player, "Team": C.ABBR[r.nation], "Exp goals": r.exp_goals, "Exp points": r.exp_points}
+        base = {"Player": r.player, "Team": C.ABBR[r.nation],
+                ("Goals so far" if kind == "Top goalscorer" else "Points so far"): int(r.banked_g if kind == "Top goalscorer" else r.banked_p),
+                "Exp goals (final)": r.exp_goals, "Exp points (final)": r.exp_points}
         rows.append({**base, "Probability": getattr(r, col)} if disp["view"] == "Projections"
                     else {**base, **C.price_fields(getattr(r, col), disp, mf, r.book)})
+    if not rows:
+        st.info("No players match these filters."); st.stop()
     d = pd.DataFrame(rows)
-    st.dataframe(d.style.format({"Probability": "{:.1%}", "True %": "{:.1%}", "Exp goals": "{:.1f}", "Exp points": "{:.1f}"}),
+    st.dataframe(d.style.format({"Probability": "{:.1%}", "True %": "{:.1%}", "Exp goals (final)": "{:.1f}", "Exp points (final)": "{:.1f}"}),
                  hide_index=True, width="stretch", height=640)
-    st.caption(f"Dead heats split. Players play 3 games, or 4 if their team reaches the final. Book prices: each player "
+    st.caption("Exp (final) = goals / points already scored at the GLG plus the simulated remaining games. "
+               f"Dead heats split. Players play 3 games, or 4 if their team reaches the final. Book prices: each player "
                f"stressed +{disp['margins']['leader_stress']:.0%} on his own projection, flatten "
                f"{disp['margins']['leader_flat']:.2f}, then margin {mpf:.0%} (power method), "
                f"prices capped at +{cap:,}. 40,000 tournament simulations; true probabilities below ~0.05% are not reliable.")
@@ -89,6 +101,8 @@ else:
                     if k_ in pf:
                         row[f"{side} {k_}"] = pf[k_]
         rows.append(row)
+    if not rows:
+        st.info("No players match these filters."); st.stop()
     d = pd.DataFrame(rows).sort_values("Expected", ascending=False)
     st.dataframe(d.style.format({"Expected": "{:.2f}", "P(over)": "{:.1%}", "10th pct": "{:.0f}", "90th pct": "{:.0f}"}),
                  hide_index=True, width="stretch", height=640)

@@ -13,6 +13,7 @@ on:
   schedule:
     - cron: '0 5 9-14 12 *'      # nightly after the day's games
     - cron: '30 0,1,2,3 9-14 12 *' # and through the evening sessions (games ~5:30 / 7:30 pm ET)
+    - cron: '0 17,18,19 13 12 *'   # final: Sun Dec 13, 1 pm ET
   workflow_dispatch:
 
 permissions:
@@ -49,6 +50,7 @@ jobs:
         continue-on-error: true
         run: python scripts/scrape_glg_live.py
       - name: Scores + player box scores from the public PLL pages (fills anything the API missed)
+        continue-on-error: true
         run: python glg/public_results.py glg_live
       - name: Merge into the app's saved data (Gist)
         run: python glg/live_sync.py glg_live

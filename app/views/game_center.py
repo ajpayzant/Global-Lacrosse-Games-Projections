@@ -39,10 +39,10 @@ if is_final:
     final = f"{done.loc[gn, 'home']} {int(done.loc[gn, 'home_goals'])} – {int(done.loc[gn, 'away_goals'])} {done.loc[gn, 'away']}"
     # completed game: everything below is the PRE-MATCH projection (model without this game's or later games' data)
     sim = C.game_before(settings, h, a, gn)
-    P_pre, *_ = C.model_before(settings, gn)
+    P_pre, T_pre, *_ = C.model_before(settings, gn)
 else:
     sim = C.game(settings, h, a, gn)           # always simulated in the scheduled orientation (game overrides are by side)
-    P_pre = P
+    P_pre, T_pre = P, T
 if c2.toggle("Swap sides", False):
     h, a = a, h
     sim = C.swap_sim(sim)
@@ -87,7 +87,7 @@ if section == "Pre-match vs actual":
     k[1].metric("Pre-match spread", f"{C.ABBR.get(h, h)} {sp:+.1f}" if sp < 0 else f"{C.ABBR.get(a, a)} {-sp:+.1f}",
                 "covered" if (ah - aa) + sp > 0 else "not covered", delta_color="off")
     k[2].metric("Pre-match total", f"{tl}", "OVER" if ah + aa > tl else "UNDER", delta_color="off")
-    k[3].metric("Overtime", "–", f"pre-match OT chance {sim['ot'].mean():.0%}", delta_color="off")
+    k[3].metric("Pre-match OT chance", f"{sim['ot'].mean():.0%}", "one-goal game" if abs(ah - aa) == 1 else None, delta_color="off")
     st.dataframe(pd.DataFrame(trows), hide_index=True, width="stretch",
                  column_config={"Pre-match proj": st.column_config.NumberColumn(format="%.1f"),
                                 "Diff": st.column_config.NumberColumn("Actual − proj", format="%+.1f"),
@@ -194,7 +194,7 @@ elif section == "Game lines":
         for col, g_, nm, cl in ((b1, gh, h, ch), (b2, ga, a, ca)):
             with col:
                 med = float(np.round(np.median(g_))) + 0.5
-                L_ = st.select_slider(f"{nm} team total", options=[med + d for d in range(-4, 5)], value=med, key=f"tt_{nm}")
+                L_ = st.select_slider(f"{nm} team total", options=[med + d for d in range(-4, 5)], value=med, key=f"tt_{nm}_{gn}")
                 pov = float((g_ > L_).mean())
                 C.market_card(f"{nm} team total {L_}", [C.tile_html(f"Over {L_}", pov, disp, m_game, color=cl),
                                                          C.tile_html(f"Under {L_}", 1 - pov, disp, m_game, color=cl)])
@@ -223,7 +223,7 @@ elif section == "Game lines":
             {"Metric": f"P({a} by 3+)", "Value": f"{(m <= -3).mean():.1%}"},
             {"Metric": "P(one-goal game)", "Value": f"{(np.abs(m) == 1).mean():.1%}"},
             {"Metric": "P(overtime)", "Value": f"{g['p_ot']:.1%}"},
-            {"Metric": "Team strengths (log)", "Value": f"{h} {T.loc[h, 'strength']:+.2f} · {a} {T.loc[a, 'strength']:+.2f}"}])
+            {"Metric": "Team strengths (log)", "Value": f"{h} {T_pre.loc[h, 'strength']:+.2f} · {a} {T_pre.loc[a, 'strength']:+.2f}"}])
         cc = st.columns([1, 1])
         cc[0].dataframe(proj, hide_index=True, width="stretch", height=390)
         sc = pd.crosstab(np.clip(sim["gh"], 5, 30), np.clip(sim["ga"], 5, 30), normalize=True)
@@ -398,11 +398,15 @@ elif section == "Lineups":
             names = dict(zip(q_.player, q_.player_uid))
             default_out = [n for n, u in names.items() if u in C.E.scratched(P, nat, C.E.Settings(**settings), gn)]
             pick_ = col.multiselect(f"{nat}: field players NOT dressed", list(names), default_out, key=f"lu_{gn}_{nat}")
-            new[nat] = [names[n] for n in pick_]
+            if nat in lo or set(names[n] for n in pick_) != set(names[n] for n in default_out):
+                new[nat] = [names[n] for n in pick_]      # store only a nation whose scratches differ from the default
             col.caption(f"{len(q_) - len(pick_)} field players dressed" + (" · custom lineup saved" if nat in lo else " · depth-chart default"))
         b1, b2, _ = st.columns([1, 1, 3])
         if b1.button("💾 Save lineups for this game", type="primary"):
-            ov.setdefault("lineups", {})[str(gn)] = new
+            if new:
+                ov.setdefault("lineups", {})[str(gn)] = new
+            else:
+                ov.get("lineups", {}).pop(str(gn), None)
             C.E.save_overrides(ov); st.cache_data.clear(); st.rerun()
         if b2.button("Use depth-chart default"):
             ov.get("lineups", {}).pop(str(gn), None)

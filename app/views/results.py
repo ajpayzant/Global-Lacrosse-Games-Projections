@@ -14,7 +14,10 @@ C.page("Results & Grading", "Snapshot → enter scores → grade")
 
 st.subheader("Automatic results updates")
 ls_ = C.S.read_json("live_status.json", None)
-if ls_:
+if ls_ and not ls_.get("games_seen"):
+    st.warning(f"The last automatic update ({ls_.get('synced_utc', '?')} UTC) found no games: the PLL page or API may have "
+               "changed. Results already saved are kept; enter scores below if needed.")
+elif ls_:
     st.success(f"Last update {ls_.get('synced_utc', '?')} UTC · finals applied: {ls_.get('finals_applied') or 'none yet'} · "
                f"player box rows: {ls_.get('box_rows', 0)}"
                + (f" · unmatched players: {', '.join(ls_['unmatched_players'])}" if ls_.get("unmatched_players") else ""))
@@ -99,10 +102,14 @@ if up is not None:
     miss = set(b.player_uid) - set(P.player_uid)
     if miss:
         st.error(f"Unknown player_uid(s): {sorted(miss)[:5]}")
-    else:
+    elif st.button(f"💾 Save box score for game(s) {sorted(b.game_number.astype(int).unique().tolist())}", type="primary"):
+        old_ = C.pbox()
+        if old_ is not None and len(old_):        # replace only the uploaded games; keep every other game's box score
+            old_ = old_[~old_.game_number.astype(int).isin(b.game_number.astype(int).unique())]
+            b = pd.concat([old_, b], ignore_index=True)
         C.S.write_csv(C.PBOX_NAME, b)
         st.cache_data.clear()
-        st.success(f"Saved {len(b)} rows.")
+        st.success(f"Saved. Box scores now cover games {sorted(b.game_number.astype(int).unique().tolist())}.")
 
 st.subheader("4 · Grading")
 snaps = C.S.snapshots()

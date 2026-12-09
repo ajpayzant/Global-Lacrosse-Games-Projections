@@ -51,7 +51,8 @@ def is_final(g: dict) -> bool:
     hs, vs = g.get("homeScore"), g.get("visitorScore")
     if st == 3:
         return True
-    return (st == 2 and per >= 4 and not g.get("clockMinutes") and not g.get("clockSeconds")
+    cm, cs = g.get("clockMinutes"), g.get("clockSeconds")
+    return (st == 2 and per >= 4 and cm is not None and cs is not None and int(cm) == 0 and int(cs) == 0
             and hs is not None and vs is not None and hs != vs)
 
 
@@ -130,12 +131,26 @@ def write(out_dir="glg_live", merge_api=True, box=True) -> list[dict]:
     """Write out_dir/results.csv. If an API scrape already wrote one, API rows win for games it has as final."""
     out = Path(out_dir)
     out.mkdir(exist_ok=True)
-    rows = fetch()
+    try:
+        rows = fetch()
+    except requests.RequestException as e:
+        print(f"public schedule page unavailable: {e!r}")
+        rows = []
     p = out / "results.csv"
     if merge_api and p.exists() and p.stat().st_size:
         with open(p, encoding="utf-8") as f:
-            api = {int(r["game_number"]): r for r in csv.DictReader(f) if r.get("game_number")}
-        rows = [api[r["game_number"]] if str(api.get(r["game_number"], {}).get("status")) in ("3", "3.0") else r for r in rows]
+            api = {int(float(r["game_number"])): r for r in csv.DictReader(f) if r.get("game_number")}
+        pub = {r["game_number"]: r for r in rows}
+        merged = []
+        for g_ in sorted(set(api) | set(pub)):
+            a_, b_ = api.get(g_), pub.get(g_)
+            if a_ is not None and (b_ is None or str(a_.get("status")) in ("3", "3.0")):
+                merged.append({**a_, "game_number": g_})        # API final, or the public page has no row for it
+            else:
+                merged.append(b_)
+        rows = merged
+    if not rows:
+        print("WARNING: no games found on the public page or in the API scrape")
     with open(p, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=COLS, extrasaction="ignore")
         w.writeheader()
@@ -150,13 +165,14 @@ def write(out_dir="glg_live", merge_api=True, box=True) -> list[dict]:
         have_g = {int(float(r["game_number"])) for r in have if r.get("game_number") and r.get("goals") not in (None, "")}
         new = []
         for r in rows:
-            if str(r["status"]) in ("3", "3.0") and r["game_number"] not in have_g:
+            if str(r["status"]) in ("3", "3.0") and int(float(r["game_number"])) not in have_g and r.get("slug"):
                 try:
-                    b = fetch_box(r["slug"], r["game_number"])
+                    b = fetch_box(r["slug"], int(float(r["game_number"])))
                 except requests.RequestException as e:
                     print(f"box score G{r['game_number']}: {e!r}")
                     continue
-                tg = {r["home_id"]: r["home_goals"], r["away_id"]: r["away_goals"]}
+                num = lambda v: None if v in (None, "") else int(float(v))
+                tg = {r["home_id"]: num(r["home_goals"]), r["away_id"]: num(r["away_goals"])}
                 sums = {}
                 for x in b:
                     sums[x["team"]] = sums.get(x["team"], 0) + int(x["goals"] or 0)

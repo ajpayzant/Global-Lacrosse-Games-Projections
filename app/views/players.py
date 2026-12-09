@@ -34,7 +34,10 @@ for r in games:
             g, a = G[:, j], A[:, j]
             rows.append({"Game": f"G{int(r.game_number)}", "Team": sim[side], "Opp": C.ABBR[opp], "Player": PI.loc[u, "player"],
                          "Role": PI.loc[u, "pos"], "G": g, "A": a})
-df = pd.DataFrame(rows)
+df = pd.DataFrame(rows, columns=["Game", "Team", "Opp", "Player", "Role", "G", "A"])
+if not games:
+    st.info("Every scheduled game is complete. Final scores and pre-match vs actual are in Game Center; tournament results on Tournament.")
+    st.stop()
 df = df[df.Team.isin(teams or C.NATIONS) & df.Role.isin(pos or ["A", "M", "SSDM", "D"])]
 if search:
     df = df[df.Player.str.contains(search, case=False)]
@@ -57,6 +60,9 @@ with tab1:
                     if k_ in pf:
                         row[f"{lbl} {k_}"] = pf[k_]
         out.append(row)
+    if not out:
+        st.info("No players match these filters.")
+        st.stop()
     o = pd.DataFrame(out).sort_values(["Pts"], ascending=False)
     fmt = {"G": "{:.2f}", "A": "{:.2f}", "Pts": "{:.2f}", **{c: "{:.0%}" for c in ["G 2+", "G 3+", "Pts 3+", "Pts 5+"] if c in o}}
     sty = o.style.format(fmt).bar(subset=["Pts"], color="#BFD4FF", vmin=0)
