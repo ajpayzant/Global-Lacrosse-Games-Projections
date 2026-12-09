@@ -697,7 +697,7 @@ def main_lines(sim):
     return (-L if fav_home else L), tl
 
 
-def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None, n=None):
+def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None, n=None, glg_player_games=None):
     """Full tournament with players: remaining pool games, seeding 1v4 / 2v3 (wins, goal diff, goals for),
     semis, final. Returns team futures, per-player tournament totals, raw sims."""
     n = n or max(st.n_sims, 40000)       # futures need resolution in the tails
@@ -721,6 +721,15 @@ def tournament(T, P, env, st: Settings, schedule: pd.DataFrame, glg_results=None
             for j, u in enumerate(s[f"{side}_uids"]):
                 tot_g[rows, ui[u]] += s[f"{side}_goals"][src, j]
                 tot_a[rows, ui[u]] += s[f"{side}_assists"][src, j]
+
+    # completed games' ACTUAL player goals / assists count toward tournament totals (top scorer, points leader)
+    # in every sim; the simulation only adds the games still to play. Players not in ui (goalies, OUT) are skipped.
+    if glg_player_games is not None and len(glg_player_games) and done:
+        bx = glg_player_games[glg_player_games.game_number.astype(int).isin(list(done))]
+        for u, gsum, asum in bx.groupby("player_uid")[["g", "a"]].sum().itertuples():
+            if u in ui:
+                tot_g[:, ui[u]] += int(gsum)
+                tot_a[:, ui[u]] += int(asum)
 
     for r in pool.itertuples():
         h, a = ALIAS.get(r.home_team, r.home_team), ALIAS.get(r.away_team, r.away_team)

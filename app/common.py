@@ -223,7 +223,8 @@ def swap_sim(sim):
 def _tourn(sk, rk, bk):
     s = E.Settings(**json.loads(sk))
     P, T, env, _ = _model(sk, rk, bk)
-    return E.tournament(T, P, env, s, schedule(), pd.read_json(io.StringIO(rk)) if rk else None)
+    return E.tournament(T, P, env, s, schedule(), pd.read_json(io.StringIO(rk)) if rk else None,
+                        glg_player_games=pd.read_json(io.StringIO(bk)) if bk else None)
 
 
 def tournament(settings):
