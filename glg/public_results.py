@@ -6,7 +6,11 @@ Writes the same results.csv that scripts/scrape_glg_live.py writes, so glg.live_
 Final: eventStatus 3, or the PLL has not flipped the flag yet but the game is over: 4th quarter or later, clock 0:00
 and the scores differ (sixes overtime keeps going until a period ends with a leader, so a tie at 0:00 is not over).
 
-    python -I -m glg.public_results glg_live      # write glg_live/results.csv
+    python glg/public_results.py glg_live          # write glg_live/results.csv (+ player_box.csv for finals)
+
+Player box scores: the public matchup page (/matchup/intlm/<slug>) embeds homePlayers / awayPlayers with each
+player's game stats (goals, assists, shots, touches, saves, goals against, ...). Written in the same player_box.csv
+format as the API scrape, so glg.live_sync.apply merges it.
 """
 from __future__ import annotations
 
@@ -74,7 +78,55 @@ def fetch(timeout=30) -> list[dict]:
     return sorted(rows, key=lambda r: r["game_number"])
 
 
-def write(out_dir="glg_live", merge_api=True) -> list[dict]:
+MATCHUP = "https://premierlacrosseleague.com/matchup/intlm/{slug}"
+BOX_COLS = ["game_number", "slug", "team", "official_id", "first_name", "last_name", "position", "goals", "assists", "shots",
+            "shots_on_goal", "ground_balls", "turnovers", "caused_turnovers", "saves", "goals_against", "touches",
+            "two_point_goals"]
+
+
+def _array(t: str, key: str) -> list:
+    i = t.find(f'"{key}":[')
+    if i < 0:
+        return []
+    j = t.index("[", i)
+    depth, k = 0, j
+    for k in range(j, len(t)):
+        if t[k] == "[":
+            depth += 1
+        elif t[k] == "]":
+            depth -= 1
+            if depth == 0:
+                break
+    try:
+        return json.loads(t[j:k + 1])
+    except json.JSONDecodeError:
+        return []
+
+
+def fetch_box(slug: str, game_number: int, timeout=30) -> list[dict]:
+    """Player box score of one game from its public matchup page ([] if not available)."""
+    r = requests.get(MATCHUP.format(slug=slug), headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
+    r.raise_for_status()
+    t = r.text.replace('\\"', '"')
+    rows = []
+    for key in ("homePlayers", "awayPlayers"):
+        for o in _array(t, key):
+            st = o.get("stats") or {}
+            if not isinstance(st, dict) or not st.get("gamesPlayed"):
+                continue                                   # dressed but did not play / no stats yet
+            team = (o.get("team") or {}).get("officialId") if isinstance(o.get("team"), dict) else o.get("teamId")
+            rows.append({"game_number": game_number, "slug": slug, "team": team, "official_id": o.get("officialId"),
+                         "first_name": o.get("firstName"), "last_name": o.get("lastName"),
+                         "position": (o.get("team") or {}).get("position") if isinstance(o.get("team"), dict) else o.get("position"),
+                         "goals": st.get("goals"), "assists": st.get("assists"), "shots": st.get("shots"),
+                         "shots_on_goal": st.get("shotsOnGoal"), "ground_balls": st.get("groundBalls"),
+                         "turnovers": st.get("turnovers"), "caused_turnovers": st.get("causedTurnovers"),
+                         "saves": st.get("saves"), "goals_against": st.get("goalsAgainst"), "touches": st.get("touches"),
+                         "two_point_goals": st.get("twoPointGoals")})
+    return rows
+
+
+def write(out_dir="glg_live", merge_api=True, box=True) -> list[dict]:
     """Write out_dir/results.csv. If an API scrape already wrote one, API rows win for games it has as final."""
     out = Path(out_dir)
     out.mkdir(exist_ok=True)
@@ -88,6 +140,34 @@ def write(out_dir="glg_live", merge_api=True) -> list[dict]:
         w = csv.DictWriter(f, fieldnames=COLS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
+    if box:
+        # box scores for finals; an API box already written for a game is kept (it is the same source data)
+        bp = out / "player_box.csv"
+        have = []
+        if merge_api and bp.exists() and bp.stat().st_size:
+            with open(bp, encoding="utf-8") as f:
+                have = list(csv.DictReader(f))
+        have_g = {int(float(r["game_number"])) for r in have if r.get("game_number") and r.get("goals") not in (None, "")}
+        new = []
+        for r in rows:
+            if str(r["status"]) in ("3", "3.0") and r["game_number"] not in have_g:
+                try:
+                    b = fetch_box(r["slug"], r["game_number"])
+                except requests.RequestException as e:
+                    print(f"box score G{r['game_number']}: {e!r}")
+                    continue
+                tg = {r["home_id"]: r["home_goals"], r["away_id"]: r["away_goals"]}
+                sums = {}
+                for x in b:
+                    sums[x["team"]] = sums.get(x["team"], 0) + int(x["goals"] or 0)
+                if b and all(sums.get(k) == v for k, v in tg.items() if v is not None):
+                    new += b
+                else:
+                    print(f"box score G{r['game_number']}: player goals {sums} do not match the score {tg}; skipped")
+        with open(bp, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=BOX_COLS, extrasaction="ignore")
+            w.writeheader()
+            w.writerows([r for r in have if int(float(r["game_number"])) in have_g] + new)
     return rows
 
 

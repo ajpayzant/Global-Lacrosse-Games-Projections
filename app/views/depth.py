@@ -163,6 +163,22 @@ def save(new_ov, msg):
 if st.session_state.get("dc_toast"):
     st.toast(st.session_state.pop("dc_toast"))
 
+_box = C.pbox()
+_glg_n = int(d.glg_games.fillna(0).max()) if "glg_games" in d else 0
+if team in ov.get("depth", {}) and _glg_n > 0:
+    _diff = [r.player for r in active_f.itertuples() if r.dressed_default != P0.set_index("player_uid").dressed_default.get(r.player_uid, r.dressed_default)]
+    st.warning(f"**{team}'s saved depth chart overrides what the GLG games show.** {team} has played {_glg_n} GLG game(s); the "
+               "data-driven order uses who actually played and their share of touches. "
+               + (f"Players dressed differently from the data: {', '.join(_diff)}. " if _diff else "")
+               + "Use the button to switch to the data-driven order (your usage / OUT overrides stay).")
+    if st.button(f"Use the data-driven order for {team}", key=f"dd_{team}"):
+        new = dict(ov); new["depth"] = {k_: v for k_, v in ov.get("depth", {}).items() if k_ != team}
+        save(new, f"{team} now follows the data-driven order")
+if (d.get("glg_sat_last") == True).any():
+    st.caption("🪑 Sat their team's last GLG game: " + ", ".join(d[d.glg_sat_last == True].player)
+               + ". They are ranked below everyone who played (in past sixes events a player who sat played the next game "
+                 "54% of the time, vs 96% for players who played).")
+
 tab_dc, tab_ov, tab_car, tab_how = st.tabs(["📋 Depth chart", f"🎛️ Overrides in effect ({len(TOV)})", "📈 Player careers", "ℹ️ How it works"])
 
 # ------------------------------------------------------------------ depth chart editor
@@ -173,7 +189,8 @@ with tab_dc:
         "player_uid": field.player_uid,
         "Spot": field.depth_rank,
         "Player": field.player, "Pos": field.pos,
-        "Status": np.where(~field.active, "OUT", np.where(field.dressed_default, "Dresses", "Sits")),
+        "Status": np.where(~field.active, "OUT", np.where(field.dressed_default, "Dresses", "Sits"))
+                  + np.where(field.get("glg_sat_last", pd.Series(False, index=field.index)).fillna(False).astype(bool), " 🪑", ""),
         "OUT": ~field.active,
         "Usage override": pd.to_numeric(pd.Series([ov.get("usage", {}).get(u) for u in field.player_uid]), errors="coerce").astype(float),
         "Goal share": field.share_g,
@@ -183,6 +200,10 @@ with tab_dc:
         "Exp. usage": field.usage_hat,
         "Club touch": field.club_touch_share,
         "Club shots": field.shot_share,
+        "GLG GP": field.glg_games if "glg_games" in field else np.nan,
+        "GLG touch": field.glg_touch_sh if "glg_touch_sh" in field else np.nan,
+        "GLG G": field.glg_g if "glg_g" in field else np.nan,
+        "GLG A": field.glg_a if "glg_a" in field else np.nan,
         "Nat. sixes GP": field.nat_gp,
         "Nat. goal share": field.nat_share,
         "CS GP": field.cs_games,
@@ -197,7 +218,8 @@ with tab_dc:
             tbl, hide_index=True, width="stretch", height=min(42 + 35 * len(tbl), 520), key=key,
             disabled=[c for c in tbl.columns if c not in ("Spot", "OUT", "Usage override")],
             column_order=["Spot", "Player", "Pos", "Status", "OUT", "Usage override", "Goal share", "vs model", "Assist share",
-                          "Model spot", "Exp. usage", "Club touch", "Club shots", "Nat. sixes GP", "Nat. goal share", "CS GP"],
+                          "Model spot", "GLG GP", "GLG touch", "GLG G", "GLG A", "Exp. usage", "Club touch", "Club shots",
+                          "Nat. sixes GP", "Nat. goal share", "CS GP"],
             column_config={
                 "player_uid": None,
                 "Spot": st.column_config.NumberColumn("Spot ✏️", min_value=1, max_value=max(n_act, 1), step=1, format="%d", width="small",
@@ -217,6 +239,10 @@ with tab_dc:
                 "Exp. usage": st.column_config.NumberColumn(format="percent", help="Model expected share of team usage"),
                 "Club touch": st.column_config.NumberColumn(format="percent", help="PLL touch share 2024-26"),
                 "Club shots": st.column_config.NumberColumn(format="percent", help="PLL shot share 2024-26 (context only)"),
+                "GLG GP": st.column_config.NumberColumn(format="%d", help="GLG games played"),
+                "GLG touch": st.column_config.NumberColumn(format="percent", help="Share of his team's touches in GLG games "
+                                                           "(the strongest single-game usage signal: split-half r .88 in the CS)"),
+                "GLG G": st.column_config.NumberColumn(format="%d"), "GLG A": st.column_config.NumberColumn(format="%d"),
                 "Nat. sixes GP": st.column_config.NumberColumn(format="%d"),
                 "Nat. goal share": st.column_config.NumberColumn(format="percent", help="Share of national-team sixes goals"),
                 "CS GP": st.column_config.NumberColumn("Champ Series GP", format="%d")})
@@ -522,6 +548,13 @@ ball), shot share and defensive involvement, plus each player's sixes and nation
   costs about 1.3 points of goal share. Players not on a saved order (e.g. a roster change after saving) go to the bottom.
 - **Usage override** moves shares by 0.573 × (your usage − model usage) at full weight, because it is an explicit usage figure.
 - **OUT** removes the player from every game; his share is re-spread over teammates. For a single game, use Game Center → Lineups.
+- **Learning from GLG games.** Once a team has played, each player's share of his team's touches in those games
+  updates his usage and his goal / assist shares, with weights fitted on the Championship Series (505 player-games:
+  next-game goal share = 0.73 × pre-event rating share + 0.36 × observed touch share, as deviations from an even split;
+  assists 0.73 / 0.47; usage = 0.27 × model usage + 0.80 × observed touch share, R² 0.46 → 0.72). One game's touch share is
+  very stable (split-half r 0.88) while goal share is noisy (0.53), so touches move projections more than goals do.
+  Shot share is the fallback when touches are missing. Players who sat their team's last game go below everyone who
+  played it (sixes history: played → plays next 96%, sat → 54%).
 - **12-player rule.** World Lacrosse Rule 3.1.1 allows 12 per game including goalies; rosters have 13, so spot 11 sits by default.
 - **Display only:** shot share and GB + CT per game are context, not tested predictors. Players with no PLL touch data (non-pros,
   NLL-only, pre-2022) use their rating only.

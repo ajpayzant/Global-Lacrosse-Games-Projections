@@ -48,7 +48,7 @@ jobs:
         if: env.PLL_BEARER_TOKEN != ''
         continue-on-error: true
         run: python scripts/scrape_glg_live.py
-      - name: Scores from the public schedule page (fills games the API has not finalised)
+      - name: Scores + player box scores from the public PLL pages (fills anything the API missed)
         run: python glg/public_results.py glg_live
       - name: Merge into the app's saved data (Gist)
         run: python glg/live_sync.py glg_live

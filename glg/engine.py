@@ -61,6 +61,15 @@ class Settings:
     def_talent: float = 0.25           # defence also improves with roster talent (everyone plays both ways)
     worlds_continuity: float = 0.6     # FALLBACK only, used if data/glg/worlds_2023_rosters.csv lacks a nation
     hl_seasons: float = 1.0            # 10v10 season half-life
+    # in-tournament usage learning (CS backtest, research ~/glg_scripts/usage_bt.py, 505 player-games, 4 events):
+    #   next-game share dev = b_rating x pre-event rating-share dev + b_touch x mean GLG touch-share dev so far
+    glg_share_rating: float = 0.734    # goals: rating weight with touches known (R2 .289 -> .308, touch p=.0002)
+    glg_share_touch_g: float = 0.358
+    glg_share_rating_a: float = 0.73   # assists (R2 .143 -> .160, p=.002)
+    glg_share_touch_a: float = 0.474
+    glg_share_shot_g: float = 0.256    # fallback when a box has no touches: shot share (rating .731, p=.003)
+    glg_usage_prior: float = 0.265     # next-game touch share = .265 x model usage dev + .799 x observed (R2 .455 -> .717)
+    glg_usage_obs: float = 0.799
     k_update: float = 12.0             # pseudo-games for Bayesian updates of player rates (CS backtest picked 8-12; conservative end)
     k_nll: float = 8.0                 # pseudo-games weight of the NLL-derived 10v10 estimate
     worlds_weight: float = 1.0         # weight of 2023 World Championship games (only full-strength, cross-continent evidence)
@@ -349,6 +358,31 @@ def build_model(con, st: Settings, glg_results=None, glg_player_games=None):
     R["prior_kind"] = np.where(R.has_pro, R.prior_src, "non-pro (nation intl mean)")
     R["glg_games"], R["glg_g"], R["glg_a"] = 0.0, 0.0, 0.0
     if glg_player_games is not None and len(glg_player_games):
+        gb_ = glg_player_games.copy()
+        for c_ in ("touches", "shots"):
+            if c_ not in gb_:
+                gb_[c_] = np.nan
+        # each player's share of his TEAM's touches / shots in each game (team = everyone in that game on his nation)
+        nat_of = dict(zip(R.player_uid, R.nation))
+        gb_["nation"] = gb_.player_uid.map(nat_of)
+        pos_of = dict(zip(R.player_uid, R.pos))
+        fld = gb_[gb_.player_uid.map(pos_of) != "G"].copy()
+        for c_ in ("touches", "shots"):
+            fld[c_] = pd.to_numeric(fld[c_], errors="coerce")
+            tot_ = fld.groupby(["game_number", "nation"])[c_].transform("sum")
+            fld[c_ + "_sh"] = fld[c_] / tot_.where(tot_ > 0)
+            fld[c_ + "_n"] = fld.groupby(["game_number", "nation"]).player_uid.transform("size")
+        # deviation from an even split of that game's field players (as in the backtest)
+        fld["t_dev"] = fld.touches_sh - 1 / fld.touches_n
+        fld["s_dev"] = fld.shots_sh - 1 / fld.shots_n
+        dv = fld.groupby("player_uid").agg(glg_t_dev=("t_dev", "mean"), glg_s_dev=("s_dev", "mean"),
+                                            glg_touch_sh=("touches_sh", "mean"))
+        R = R.join(dv, on="player_uid")
+        # who played in each nation's MOST RECENT GLG game (sixes: played last game -> plays next 96%, sat -> 54%)
+        last_g = gb_.groupby("nation").game_number.max()
+        played_last = set(gb_[gb_.game_number == gb_.nation.map(last_g)].player_uid)
+        R["glg_team_played"] = R.nation.isin(last_g.index)
+        R["glg_played_last"] = R.player_uid.isin(played_last)
         gg = glg_player_games.groupby("player_uid").agg(n=("g", "size"), g=("g", "sum"), a=("a", "sum"))
         R = R.join(gg, on="player_uid")
         R["glg_games"], R["glg_g"], R["glg_a"] = R.n.fillna(0), R.g.fillna(0.0), R.a.fillna(0.0)
@@ -420,6 +454,28 @@ def build_model(con, st: Settings, glg_results=None, glg_player_games=None):
         P[f"share_{t}"] = 0.0
         P.loc[act, f"share_{t}"] = P.loc[act, f"talent_{t}"] / tot
     P["player"] = P.first_name + " " + P.last_name
+    for c_ in ("glg_t_dev", "glg_s_dev", "glg_touch_sh"):
+        if c_ not in P:
+            P[c_] = np.nan
+    P["glg_played"] = P.glg_games.fillna(0) > 0
+    # ---- in-tournament usage learning: shares of players who have played GLG games move toward their observed usage
+    #      (fitted on CS: next-game share dev = b_rating x rating dev + b_touch x observed touch-share dev).
+    P["share_g_pre"], P["share_a_pre"] = P.share_g, P.share_a
+    for n_ in NATIONS:
+        m = act & (P.nation == n_)
+        if not (m & P.glg_played).any():
+            continue
+        base = 1 / m.sum()
+        q_ = P.loc[m]
+        has_t, has_s = q_.glg_t_dev.notna(), q_.glg_s_dev.notna()
+        for t, br, bt in (("g", st.glg_share_rating, st.glg_share_touch_g), ("a", st.glg_share_rating_a, st.glg_share_touch_a)):
+            dev = q_[f"share_{t}"] - base
+            new_ = np.where(has_t, base + br * dev + bt * q_.glg_t_dev.fillna(0),
+                            np.where(has_s & (t == "g"), base + 0.731 * dev + st.glg_share_shot_g * q_.glg_s_dev.fillna(0),
+                                     q_[f"share_{t}"]))
+            # players without GLG games keep their share; renormalise the team
+            v = pd.Series(new_, index=q_.index).clip(lower=0.004)
+            P.loc[m, f"share_{t}"] = v / v.sum()
     # ---- depth chart: expected sixes usage (CS usage model: .69 x rating-share dev + .10 x club touch-share dev)
     P["usage_hat"] = np.nan
     P["depth_rank_default"] = np.nan
@@ -431,10 +487,21 @@ def build_model(con, st: Settings, glg_results=None, glg_player_games=None):
         q_ = P.loc[m]
         ts = q_.touch_share
         ts_n = (ts / ts.sum() * ts.notna().sum() / len(q_)).fillna(1 / len(q_))
-        u = 1 / len(q_) + 0.69 * (q_.share_g - 1 / len(q_)) + 0.10 * (ts_n - ts_n.mean())
+        u = 1 / len(q_) + 0.69 * (q_.share_g_pre - 1 / len(q_)) + 0.10 * (ts_n - ts_n.mean())
         u = u.clip(lower=0.005); u = u / u.sum()
+        # observed GLG usage (touch share) replaces the guess for players who have played: CS fit .265 x prior + .799 x obs
+        if q_.glg_t_dev.notna().any():
+            obs = q_.glg_t_dev.notna()
+            b0 = 1 / len(q_)
+            u2 = b0 + st.glg_usage_prior * (u - b0) + st.glg_usage_obs * q_.glg_t_dev.fillna(0)
+            u = pd.Series(np.where(obs, u2, u), index=q_.index).clip(lower=0.005)
+            u = u / u.sum()
         P.loc[m, "usage_hat"] = u
-        P.loc[m, "depth_rank_default"] = u.rank(ascending=False, method="first")
+        # rank: players who sat the team's most recent GLG game go below everyone who played it
+        sat = (q_.glg_team_played.fillna(False).astype(bool) & ~q_.glg_played_last.fillna(False).astype(bool))             if "glg_team_played" in q_ else pd.Series(False, index=q_.index)
+        key_ = u - sat.astype(float) * 10
+        P.loc[m, "depth_rank_default"] = key_.rank(ascending=False, method="first")
+        P.loc[m, "glg_sat_last"] = sat
     P["depth_rank"] = P.depth_rank_default
     # direct usage override: expected share of team usage set by the user -> full measured value of usage (0.573)
     uov = st.overrides.get("usage", {})
