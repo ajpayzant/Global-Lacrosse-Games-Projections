@@ -118,7 +118,6 @@ def sidebar():
     sb = st.sidebar
     sb.markdown("## 🥍 GLG Sixes")
     sb.caption("Men's · Dec 8–13 2026 · The St. James")
-    sb.caption("🌗 Light / dark: ⋮ menu (top right) → Settings → Theme")
     ss = st.session_state
 
     def keep(key, default):
@@ -408,12 +407,12 @@ def is_dark():
 
 def ink():
     """Chart ink colour (text / reference lines) for the active theme."""
-    return "#E2E8F0" if is_dark() else "#0F172A"
+    return "#E5E5E7" if is_dark() else "#0F172A"
 
 
 def muted():
     """Neutral colour for 'off' bars in charts."""
-    return "#475569" if is_dark() else "#CBD5E1"
+    return "#4A4A50" if is_dark() else "#CBD5E1"
 
 
 def fig_layout(fig, height, title=None, legend_below=False, **kw):
@@ -423,7 +422,7 @@ def fig_layout(fig, height, title=None, legend_below=False, **kw):
                       margin=dict(t=56 if title else 18, b=70 if legend_below else 36, l=10, r=10),
                       plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(color=ink()),
                       legend=dict(orientation="h", y=-0.18, x=0) if legend_below else None, **kw)
-    grid = "rgba(148,163,184,.22)"
+    grid = "rgba(160,160,170,.20)"
     fig.update_xaxes(automargin=True, gridcolor=grid, zerolinecolor=grid)
     fig.update_yaxes(automargin=True, gridcolor=grid, zerolinecolor=grid)
     return fig

@@ -20,16 +20,16 @@ secondaryBackgroundColor = "#F8FAFC"
 
 [theme.dark]
 primaryColor = "#4C8DFF"
-backgroundColor = "#0B1220"
-secondaryBackgroundColor = "#131C2E"
-textColor = "#E2E8F0"
-borderColor = "#24324A"
-dataframeHeaderBackgroundColor = "#18233A"
+backgroundColor = "#0E0E10"
+secondaryBackgroundColor = "#1A1A1D"
+textColor = "#E5E5E7"
+borderColor = "#2C2C30"
+dataframeHeaderBackgroundColor = "#202024"
 linkColor = "#7AA7FF"
 
 [theme.dark.sidebar]
-backgroundColor = "#0F1729"
-secondaryBackgroundColor = "#16213A"
+backgroundColor = "#141416"
+secondaryBackgroundColor = "#1F1F23"
 
 [client]
 toolbarMode = "viewer"
