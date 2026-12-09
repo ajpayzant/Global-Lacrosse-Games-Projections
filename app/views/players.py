@@ -44,10 +44,17 @@ if search:
 
 tab1, tab2 = st.tabs(["Game projections", "Ratings & data sources"])
 with tab1:
-    _lines = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]
-    l1, l2 = st.columns(2)
-    gl = l1.multiselect("Goal lines (over)", _lines[:5], default=[1.5, 2.5], key="pp_gl")
-    pl_ = l2.multiselect("Point lines (over)", _lines, default=[2.5, 4.5], key="pp_pl")
+    l1, l2, l3 = st.columns([2, 2, 1])
+
+    def _full_ladder():
+        st.session_state["pp_gl"], st.session_state["pp_pl"] = C.PROP_LINES["Goals"], C.PROP_LINES["Points"]
+    st.session_state.setdefault("pp_gl", [1.5, 2.5])
+    st.session_state.setdefault("pp_pl", [2.5, 4.5])
+    gl = l1.multiselect("Goal lines (over)", C.PROP_LINES["Goals"], key="pp_gl",
+                        help="Over 6.5 = 7+ goals")
+    pl_ = l2.multiselect("Point lines (over)", C.PROP_LINES["Points"], key="pp_pl",
+                         help="Over 8.5 = 9+ points")
+    l3.button("Full ladder", help="Every goal line to 7+ and every point line to 9+", on_click=_full_ladder)
     sel = [(f"G o{L}", "g", L) for L in sorted(gl)] + [(f"Pts o{L}", "p", L) for L in sorted(pl_)]
     out = []
     m = disp["margins"]["props"]

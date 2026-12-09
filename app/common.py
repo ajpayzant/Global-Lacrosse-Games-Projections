@@ -19,6 +19,8 @@ GLG = ROOT / "data" / "glg"
 RES_NAME, PBOX_NAME = "glg_results.csv", "glg_player_games.csv"     # stored via glg.store (local files or Gist)
 NATIONS = E.NATIONS
 COLOR = {"USA": "#1F3A93", "Canada": "#D52B1E", "Haudenosaunee": "#6B3FA0", "Australia": "#0E8A4F"}
+# player prop lines shown in the app: up to 7+ goals (over 6.5), 5+ assists, 9+ points (over 8.5)
+PROP_LINES = {"Goals": [x + 0.5 for x in range(7)], "Assists": [x + 0.5 for x in range(5)], "Points": [x + 0.5 for x in range(9)]}
 ABBR = {"USA": "USA", "Canada": "CAN", "Haudenosaunee": "HAU", "Australia": "AUS"}
 
 CSS = """

@@ -247,7 +247,7 @@ elif section == "Game lines":
         cc[1].plotly_chart(fig, width="stretch")
 
 elif section == "Player props":
-    LINES = {"Goals": [0.5, 1.5, 2.5, 3.5, 4.5], "Assists": [0.5, 1.5, 2.5, 3.5], "Points": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]}
+    LINES = C.PROP_LINES
 
     def _parse_price(txt, mode):
         """Typed price -> probability in the chosen odds format (American -150 / +200, decimal 2.50, or % 60)."""
@@ -335,8 +335,7 @@ elif section == "Player props":
     f1, f2, f3, f4 = st.columns([1.1, 1.3, 1.6, 1.1])
     stat = f1.segmented_control("Market", ["Goals", "Assists", "Points"], default="Points") or "Points"
     team = f2.segmented_control("Team", ["Both", C.ABBR[h], C.ABBR[a]], default="Both") or "Both"
-    line_opts = {"Goals": [0.5, 1.5, 2.5, 3.5, 4.5], "Assists": [0.5, 1.5, 2.5, 3.5],
-                 "Points": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]}[stat]
+    line_opts = C.PROP_LINES[stat]
     L = f3.select_slider("Line", options=line_opts, value={"Goals": 1.5, "Assists": 0.5, "Points": 2.5}[stat])
     sort = f4.selectbox("Sort", ["Projection", "Over %", "Player"])
     rows, dists = [], {}
