@@ -11,6 +11,8 @@ teams, players, raw = C.tournament(settings)
 mf, mp = disp["margins"]["futures"], disp["margins"]["props"]
 mpf, cap = disp["margins"]["player_futures"], disp["margins"]["max_odds"]
 C.page("Tournament", "Pool play (2 games each) → semifinals 1v4 / 2v3 → final · completed games fixed at their real scores")
+st.caption("Pool standings (seeding: wins, goal difference, goals for)")
+C.standings_strip(teams)
 
 # ---------------- team futures
 cc = st.columns([1.1, 1])
@@ -97,7 +99,7 @@ else:
         else:
             _, f_o, f_u = C.prop_fields(x, L, disp, mp, disp["margins"]["prop_lean"])
             for side, pf in (("Over", f_o), ("Under", f_u)):
-                for k_ in ("Fair", "Margined"):
+                for k_ in ("Fair", "Book"):
                     if k_ in pf:
                         row[f"{side} {k_}"] = pf[k_]
         rows.append(row)

@@ -11,6 +11,7 @@ sch = C.schedule()
 res = C.results()
 done = res.set_index("game_number") if len(res) else None
 C.page("Game Center", f"Environment {env[0]:.2f} goals/team (±{env[1]:.0%}) · {disp['view']} view")
+C.standings_strip()
 
 # ---------------- game selector
 games = [r for r in sch.itertuples() if r.home != "TBD"]
@@ -35,9 +36,17 @@ h, a, gn = labels[pick]
 row = next((r for r in games if gn is not None and int(r.game_number) == gn), None)
 final = None
 is_final = done is not None and gn is not None and gn in done.index
+live = gn is not None and not is_final and C.PM.started(gn)
+rec = C.prematch_record(gn) if (is_final or live) else None
+if rec is not None and (rec["home"], rec["away"]) != (h, a):
+    rec = None
 if is_final:
     final = f"{done.loc[gn, 'home']} {int(done.loc[gn, 'home_goals'])} – {int(done.loc[gn, 'away_goals'])} {done.loc[gn, 'away']}"
-    # completed game: everything below is the PRE-MATCH projection (model without this game's or later games' data)
+if rec is not None:
+    # started / completed game: the projection frozen at kick-off (exact inputs saved then, same simulation)
+    sim, P_pre, T_pre = C.prematch_game(rec)
+elif is_final:
+    # no frozen record: rebuild the pre-match model (games played earlier only, current overrides and settings)
     sim = C.game_before(settings, h, a, gn)
     P_pre, T_pre, *_ = C.model_before(settings, gn)
 else:
@@ -48,12 +57,17 @@ if c2.toggle("Swap sides", False):
     sim = C.swap_sim(sim)
 g = C.E.game_summary(sim)
 sp, tl = C.E.main_lines(sim)
-if final:
+if final or live:
+    _how = (f"frozen at kick-off ({rec['frozen_utc'][:16].replace('T', ' ')} UTC): default model settings + the overrides "
+            f"saved then + games played earlier. Later edits do not change it."
+            if rec is not None and rec.get("source") != "reconstructed" else
+            "rebuilt from games played earlier (no kick-off freeze was saved for this game)"
+            + (" with the overrides saved when it was first rebuilt." if rec is not None else
+               " with your current overrides and settings."))
+    _ttl = f"FINAL · {final}" if final else "IN PROGRESS"
     st.markdown(f"<div class='card' style='border-left:6px solid #16A34A;background:#F0FDF4;margin-bottom:10px'>"
-                f"<b style='color:#166534'>FINAL · {final}</b><br><span class='note'>Projections on this page are the "
-                f"<b>pre-match</b> projections: the model as it stood before this game, using only games played earlier "
-                f"(with your current overrides and settings). This game's result is in the ratings for the games after it. "
-                f"See <b>Pre-match vs actual</b> below for the team and player comparison.</span></div>", unsafe_allow_html=True)
+                f"<b style='color:#166534'>{_ttl}</b><br><span class='note'>Projections on this page are the "
+                f"<b>pre-match</b> projection, {_how}</span></div>", unsafe_allow_html=True)
 C.match_card(h, a, g, sp, tl, final)
 st.write("")
 
@@ -336,7 +350,7 @@ elif section == "Player props":
             r = {"Team": C.ABBR[sim[side]], "Player": PI.loc[u, "player"], "Role": PI.loc[u, "pos"], "Proj": float(x.mean()), "Over %": po}
             if disp["view"] == "Prices":
                 for side_, f_ in (("Over", fo), ("Under", fu)):
-                    for k_, lbl_ in (("Fair", "fair"), ("Margined", "book")):
+                    for k_, lbl_ in (("Fair", "fair"), ("Book", "book")):
                         if k_ in f_:
                             r[f"{side_} {lbl_}"] = f_[k_]
             rows.append(r)
@@ -362,10 +376,11 @@ elif section == "Player props":
         for Lx in line_opts:
             po, fo, fu = C.prop_fields(X, Lx, disp, m_props, m_lean)
             r = {"Line": Lx, "Over %": po}
-            for side_, f_ in (("Over", fo), ("Under", fu)):
-                for k_, lbl_ in (("Fair", "fair"), ("Margined", "book")):
-                    if k_ in f_:
-                        r[f"{side_} {lbl_}"] = f_[k_]
+            if disp["view"] == "Prices":
+                for side_, f_ in (("Over", fo), ("Under", fu)):
+                    for k_, lbl_ in (("Fair", "fair"), ("Book", "book")):
+                        if k_ in f_:
+                            r[f"{side_} {lbl_}"] = f_[k_]
             lad.append(r)
         st.dataframe(pd.DataFrame(lad), hide_index=True, width="stretch",
                      column_config={"Over %": st.column_config.ProgressColumn("P(over)", min_value=0, max_value=1, format="percent")})
@@ -382,10 +397,12 @@ elif section == "Player props":
                             "import format. Upload it in the BOSS Tool to build the X+ markets.")
 
 elif section == "Lineups":
-    st.markdown("**Game-day lineups** — World Lacrosse Rule 3.1.1 allows **12 players per game** (incl. goalkeepers); the "
-                "eligible list is due 20 minutes before the game (Rule 3.1.2). GLG rosters have 13, so one player sits. "
-                "Default: 10 field + 2 goalies dressed (the USA/Canada Pan-Am pattern), with the lowest field player on the "
-                "Depth Chart sitting. Set the actual scratches here once the list is out.")
+    st.markdown("**Game-day lineups** — 12 dressed per game (10 field + 2 G); set the actual scratches once the list is out.")
+    with st.expander("Lineup rules"):
+        st.caption("World Lacrosse Rule 3.1.1 allows 12 players per game (incl. goalkeepers); the eligible list is due 20 minutes "
+                   "before the game (Rule 3.1.2). GLG rosters have 13, so one player sits. Default: 10 field + 2 goalies dressed "
+                   "(the USA/Canada Pan-Am pattern), with the lowest field player on the Depth Chart sitting (a player who sat "
+                   "his team's last game ranks below those who played).")
     if gn is None:
         st.info("Lineups can be set for scheduled games only (hypothetical matchups use the depth-chart default).")
     else:

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from glg import engine as E  # noqa: E402
 from glg import store as S  # noqa: E402
+from glg import prematch as PM  # noqa: E402
 
 GLG = ROOT / "data" / "glg"
 RES_NAME, PBOX_NAME = "glg_results.csv", "glg_player_games.csv"     # stored via glg.store (local files or Gist)
@@ -124,7 +125,9 @@ def sidebar():
     sb.markdown("#### Display")
     view = sb.segmented_control("Mode", ["Projections", "Prices"], label_visibility="collapsed", **keep("view", "Projections")) or "Projections"
     odds = sb.segmented_control("Odds format", ["American", "Decimal", "Prob"], **keep("odds", "American")) or "American"
-    price = sb.segmented_control("Price", ["Fair", "Margined", "Fair + Margined"], **keep("price", "Fair + Margined")) or "Fair + Margined"
+    if ss.get("price") in ("Margined", "Fair + Margined"):
+        ss["price"] = ss["price"].replace("Margined", "Book")
+    price = sb.segmented_control("Price", ["Fair", "Book", "Fair + Book"], **keep("price", "Fair + Book")) or "Fair + Book"
     with sb.expander("Margins", expanded=False):
         pct = st.number_input("Regulation 3-way %", 0.0, 20.0, step=0.5, **keep("m_game", 4.5),
                               help="Margin on the regulation 3-way only. Moneyline, spread and total use the DK curve.") / 100
@@ -186,6 +189,7 @@ def sidebar():
         sb.warning(f"{n_ov} manual override(s) active")
     settings = dict(env_goals_prior=env, strength_sd=ssd, k_results=kr, worlds_weight=ww, k_update=ku,
                     n_sims=int(sims), overrides=ov)
+    prematch_sync()
     return settings, dict(view=view, odds=odds, price=price, margins=m)
 
 
@@ -270,6 +274,48 @@ def tournament(settings):
     return _tourn(*_keys(settings), _raw_results_key())
 
 
+# ------------------------------------------------------------------ pre-match freeze (glg/prematch.py)
+def prematch_sync(window_h=PM.WINDOW_H, force=False):
+    """Freeze the canonical pre-match projection of games kicking off soon (re-frozen while inputs change, locked at
+    kick-off), and back-fill a reconstructed record for finished games that have none. Cheap when nothing changed."""
+    try:
+        sch, res, box = schedule(), results(), pbox()
+        ov = E.load_overrides()
+        sk = json.dumps(PM.canonical_settings(ov), sort_keys=True)
+        cur = PM.records()
+        finals = set(res.game_number.astype(int)) if len(res) else set()
+        todo = [(gn, h, a, "app") for gn, h, a in PM.due_games(sch, finals, window_h=window_h if not force else 24 * 14)]
+        rr = res.set_index("game_number") if len(res) else None
+        for gn in sorted(finals):
+            if str(gn) not in cur and gn in sch.game_number.values:
+                srow = sch[sch.game_number == gn].iloc[0]
+                h, a = (srow.home, srow.away) if srow.home != "TBD" else (rr.loc[gn, "home"], rr.loc[gn, "away"])
+                todo.append((gn, h, a, "reconstructed"))
+        new = {}
+        for gn, h, a, src in todo:
+            rk, bk = PM.inputs_before(gn, res, box)
+            if src != "reconstructed" and cur.get(str(gn), {}).get("key") == PM.input_hash(sk, rk, bk, h, a):
+                continue
+            new[str(gn)] = PM.build_record(gn, h, a, sk, rk, bk, _game(sk, rk, bk, h, a, gn), src)
+        if new:
+            PM.save(new)
+        return new
+    except Exception as e:            # never block a page on the freeze
+        st.session_state["prematch_err"] = repr(e)
+        return {}
+
+
+def prematch_record(game_number):
+    return PM.record(game_number) if game_number is not None else None
+
+
+def prematch_game(rec):
+    """(sim, P, T) rebuilt from a frozen record's exact inputs (same seed -> the same simulation)."""
+    sim = _game(rec["sk"], rec["rk"], rec["bk"], rec["home"], rec["away"], rec["game_number"])
+    P_, T_, *_ = _model(rec["sk"], rec["rk"], rec["bk"])
+    return sim, P_, T_
+
+
 # ------------------------------------------------------------------ pricing
 def margin_label(margin):
     if isinstance(margin, E.PropMargin):
@@ -290,10 +336,10 @@ def price_fields(p, disp, margin, book_p=None):
     """Columns for one selection given display prefs. book_p = pre-computed margined prob (multi-way markets)."""
     bp = float(book_p) if book_p is not None else float(E.margined([p], margin)[0])
     out = {"True %": float(p)}
-    if disp["price"] in ("Fair", "Fair + Margined"):
+    if disp["price"] in ("Fair", "Fair + Book"):
         out["Fair"] = fmt_odds(p, disp["odds"])
-    if disp["price"] in ("Margined", "Fair + Margined"):
-        out["Margined"] = fmt_odds(bp, disp["odds"])
+    if disp["price"] in ("Book", "Fair + Book"):
+        out["Book"] = fmt_odds(bp, disp["odds"])
     return out
 
 
@@ -363,8 +409,8 @@ def tile_html(sel, p, disp, margin, book_p=None, color=None):
     parts = []
     if "Fair" in f:
         parts.append(f"<span><span class='lbl'>fair</span><span class='fair'>{f['Fair']}</span></span>")
-    if "Margined" in f:
-        parts.append(f"<span><span class='lbl'>book</span><span class='book'>{f['Margined']}</span></span>")
+    if "Book" in f:
+        parts.append(f"<span><span class='lbl'>book</span><span class='book'>{f['Book']}</span></span>")
     return (f"<div class='tile'><div class='sel'>{dot}{sel}</div><div class='px'>{''.join(parts)}</div>"
             f"<div class='tp'>true {p:.1%}</div><div class='pbar' style='width:{min(p, 1) * 100:.1f}%'></div></div>")
 
@@ -400,3 +446,41 @@ def match_card(h, a, g, sp, tl, final=None):
     <div class='kpi'><div class='l'>Overtime</div><div class='v'>{g['p_ot']:.1%}</div><div class='s'>3-min periods</div></div>
   </div>
 </div>""", unsafe_allow_html=True)
+
+
+def pool_table():
+    """Pool standings from completed pool games: GP, W-L, GF, GA, GD (seeding: wins, goal difference, goals for)."""
+    sch, res = schedule(), results()
+    pool = set(sch.loc[sch.stage.str.startswith("group"), "game_number"].astype(int))
+    rows = {n: dict(Team=n, GP=0, W=0, L=0, GF=0, GA=0) for n in NATIONS}
+    for r in res.itertuples():
+        if int(r.game_number) not in pool:
+            continue
+        for me, op, gf, ga in ((r.home, r.away, r.home_goals, r.away_goals), (r.away, r.home, r.away_goals, r.home_goals)):
+            if me in rows:
+                d = rows[me]
+                d["GP"] += 1
+                d["W" if gf > ga else "L"] += 1
+                d["GF"] += int(gf)
+                d["GA"] += int(ga)
+    t = pd.DataFrame(rows.values())
+    t["GD"] = t.GF - t.GA
+    return t.sort_values(["W", "GD", "GF"], ascending=False).reset_index(drop=True)
+
+
+def standings_strip(teams=None):
+    """Compact pool standings card row (with sim top-seed / title chances when the tournament sim is passed)."""
+    t = pool_table()
+    if not t.GP.any():
+        return
+    tm = teams.set_index("nation") if teams is not None else None
+    cells = []
+    for i, r in enumerate(t.itertuples(), 1):
+        extra = (f"<div class='s'>top seed {tm.loc[r.Team, 'p_top_seed']:.0%} · title {tm.loc[r.Team, 'p_champion']:.0%}</div>"
+                 if tm is not None else "")
+        cells.append(f"<div class='kpi' style='border-left:5px solid {COLOR.get(r.Team)}'><div class='l'>#{i} · {r.Team}</div>"
+                     f"<div class='v'>{r.W}-{r.L} <span style='font-size:.85rem;color:#475569'>GD {r.GD:+d} · GF {r.GF}</span></div>"
+                     f"{extra}</div>")
+    st.markdown("<div class='kpis' style='grid-template-columns:repeat(4,1fr);margin:0 0 12px 0'>" + "".join(cells) + "</div>",
+                unsafe_allow_html=True)
+

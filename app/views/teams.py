@@ -32,16 +32,24 @@ b = pd.DataFrame({
     "Effective results games": t.eff_results_games, "Usage flattening β": t.usage_beta})
 st.dataframe(b.style.format("{:+.3f}", subset=[c for c in b.columns if "games" not in c and "β" not in c and "credibility" not in c])
              .format("{:.2f}", subset=["Effective results games", "Usage flattening β", "Results credibility"]), width="stretch")
-st.caption("Attack used = talent attack + credibility × (results attack − talent attack); credibility = effective results games ÷ "
+with st.expander("How the ratings combine"):
+  st.caption("Attack used = talent attack + credibility × (results attack − talent attack); credibility = effective results games ÷ "
            "(games + k). Effective games count each past game by lineup continuity × opponent continuity × recency, and down-weight "
            "blowouts. Units: +0.10 ≈ +10.5% goals scored (attack) or −9.5% conceded (defence).")
 
 # ---------------- continuity
 st.markdown("### Roster continuity vs 2025–26 international squads")
-con = duckdb.connect(str(C.ROOT / "warehouse" / "sixes.duckdb"), read_only=True)
-lu = con.execute("""select p.team nation, g.competition, p.player_uid from fact.sixes_player_game p join fact.sixes_game g using(game_key)
-                    where p.source='intl' and p.team in ('USA','Canada','Haudenosaunee','Australia')""").df().drop_duplicates()
-con.close()
+@st.cache_data
+def _intl_lineups():
+    con = duckdb.connect(str(C.ROOT / "warehouse" / "sixes.duckdb"), read_only=True)
+    try:
+        return con.execute("""select p.team nation, g.competition, p.player_uid from fact.sixes_player_game p join fact.sixes_game g using(game_key)
+                              where p.source='intl' and p.team in ('USA','Canada','Haudenosaunee','Australia')""").df().drop_duplicates()
+    finally:
+        con.close()
+
+
+lu = _intl_lineups()
 glg = set(P.player_uid)
 rows = []
 for (n, comp), d in lu.groupby(["nation", "competition"]):
@@ -94,6 +102,7 @@ pct = ["PLL club goal share", "PLL club shot share", "Champ Series share", "Past
 st.dataframe(show.style.format({**{c: "{:.1%}" for c in pct}, "NLL pts/gm": "{:.2f}", "PLL pts/gm": "{:.2f}", "PLL GP": "{:.0f}",
                                 "Last PLL season": "{:.0f}"}, na_rep="–")
              .bar(subset=["GLG projected share"], color="#BFD4FF", vmin=0), hide_index=True, width="stretch", height=520)
-st.caption("PLL columns cover every PLL season 2019–26 (e.g. Lyle Thompson: 19 games in 2021–22, his last PLL seasons). Club shares are "
+with st.expander("About these columns"):
+  st.caption("PLL columns cover every PLL season 2019–26 (e.g. Lyle Thompson: 19 games in 2021–22, his last PLL seasons). Club shares are "
            "over 10 field players and GLG shares over 11. NLL pts/gm is regular season 2024-25 onward. Flags mark big role changes; they "
            "are informational and do not change projections.")

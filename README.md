@@ -10,9 +10,11 @@ Projections and pricing for the men's Lexus Global Lacrosse Games (Dec 8–13 20
 | `glg/engine.py` | Projection engine |
 | `glg/store.py` | Saved data: overrides, results, box scores, snapshots. Local files, or a private GitHub Gist in the cloud |
 | `glg/live_sync.py` | Merges scraped GLG results into the saved data |
+| `glg/prematch.py` | Freezes each game's pre-match projection before kick-off (used for completed games and grading) |
+| `glg/public_results.py` | Scores + player box scores from the public PLL pages (no token) |
 | `scripts/scrape_glg_live.py` | Scrapes completed GLG games from the PLL stats API; run by the GitHub Action |
 | `scripts/migrate_to_gist.py` | One-time copy of locally saved data into the Gist |
-| `.github/workflows/glg-live.yml` | "GLG results update" Action: nightly Dec 9–14, or on demand |
+| `.github/workflows/glg-live.yml` | "GLG results update" Action: results after each session, pre-match freeze before each session, or on demand |
 | `warehouse/sixes.duckdb` | Player and team database the model reads |
 | `data/glg/` | Schedule and 2023 Worlds inputs |
 | `reports/` | Model guide, calibration notes, analysis |

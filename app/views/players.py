@@ -44,6 +44,11 @@ if search:
 
 tab1, tab2 = st.tabs(["Game projections", "Ratings & data sources"])
 with tab1:
+    _lines = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]
+    l1, l2 = st.columns(2)
+    gl = l1.multiselect("Goal lines (over)", _lines[:5], default=[1.5, 2.5], key="pp_gl")
+    pl_ = l2.multiselect("Point lines (over)", _lines, default=[2.5, 4.5], key="pp_pl")
+    sel = [(f"G o{L}", "g", L) for L in sorted(gl)] + [(f"Pts o{L}", "p", L) for L in sorted(pl_)]
     out = []
     m = disp["margins"]["props"]
     for r in df.itertuples():
@@ -51,12 +56,13 @@ with tab1:
         pts = g + a
         row = {"Game": r.Game, "Team": C.ABBR[r.Team], "Opp": r.Opp, "Player": r.Player, "Role": r.Role,
                "G": g.mean(), "A": a.mean(), "Pts": pts.mean()}
-        if disp["view"] == "Projections":
-            row.update({"G 2+": (g >= 2).mean(), "G 3+": (g >= 3).mean(), "Pts 3+": (pts >= 3).mean(), "Pts 5+": (pts >= 5).mean()})
-        else:
-            for lbl, x, L in (("G o1.5", g, 1.5), ("G o2.5", g, 2.5), ("Pts o2.5", pts, 2.5), ("Pts o4.5", pts, 4.5)):
+        for lbl, kind_, L in sel:
+            x = g if kind_ == "g" else pts
+            if disp["view"] == "Projections":
+                row[lbl] = float((x > L).mean())
+            else:
                 _, pf, _ = C.prop_fields(x, L, disp, m, disp["margins"]["prop_lean"])
-                for k_ in ("Fair", "Margined"):
+                for k_ in ("Fair", "Book"):
                     if k_ in pf:
                         row[f"{lbl} {k_}"] = pf[k_]
         out.append(row)
@@ -64,7 +70,7 @@ with tab1:
         st.info("No players match these filters.")
         st.stop()
     o = pd.DataFrame(out).sort_values(["Pts"], ascending=False)
-    fmt = {"G": "{:.2f}", "A": "{:.2f}", "Pts": "{:.2f}", **{c: "{:.0%}" for c in ["G 2+", "G 3+", "Pts 3+", "Pts 5+"] if c in o}}
+    fmt = {"G": "{:.2f}", "A": "{:.2f}", "Pts": "{:.2f}", **({c: "{:.0%}" for c, _, _ in sel if c in o} if disp["view"] == "Projections" else {})}
     sty = o.style.format(fmt).bar(subset=["Pts"], color="#BFD4FF", vmin=0)
     st.dataframe(sty, hide_index=True, width="stretch", height=760)
 

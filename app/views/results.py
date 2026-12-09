@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -10,7 +10,7 @@ import common as C
 settings, disp = C.sidebar()
 P, T, env, meta = C.model(settings)
 sch = C.schedule()
-C.page("Results & Grading", "Snapshot → enter scores → grade")
+C.page("Results & Grading", "Automatic updates · scores · box scores · grading")
 
 st.subheader("Automatic results updates")
 ls_ = C.S.read_json("live_status.json", None)
@@ -46,9 +46,16 @@ st.caption("The GitHub Action 'GLG results update' scrapes completed games from 
            "day's games (and on demand: repo → Actions → GLG results update → Run workflow) and merges finals and player box "
            "scores here. Manual entries below still work and are kept for games the scrape has not finalised.")
 
-st.subheader("1 · Snapshot before each session")
-st.caption("Freezes current projections for every un-played game, so grading compares against what we priced pre-game.")
-if st.button("📸 Snapshot projections now"):
+st.subheader("1 · Pre-match freeze")
+_pm = C.PM.records()
+if _pm:
+    st.caption("Frozen automatically at kick-off: " + " · ".join(f"G{k} {v['frozen_utc'][5:16].replace('T', ' ')} UTC"
+               + (" (rebuilt)" if v.get("source") == "reconstructed" else "") for k, v in sorted(_pm.items(), key=lambda kv: int(kv[0]))))
+else:
+    st.caption("Games are frozen automatically in the hours before kick-off.")
+with st.expander("Manual snapshot (optional, with your current sidebar settings)"):
+    _snap_btn = st.button("📸 Snapshot projections now")
+if _snap_btn:
     res = C.results()
     done = set(res.game_number.astype(int)) if len(res) else set()
     snaps = []
@@ -66,7 +73,7 @@ if st.button("📸 Snapshot projections now"):
         snaps.append({"game_number": int(r.game_number), **{k: (float(v) if isinstance(v, (int, float, np.floating)) else v) for k, v in g.items()},
                       "spread": sp, "p_cover": float(((s["gh"] - s["ga"]) + sp > 0).mean()), "total": tl,
                       "p_over": float(((s["gh"] + s["ga"]) > tl).mean()), "players": pl})
-    key = f"snapshot_{datetime.now():%Y%m%d_%H%M%S}"
+    key = f"snapshot_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}"
     C.S.add_snapshot(key, {"settings": settings, "games": snaps})
     st.success(f"Saved {key} ({len(snaps)} games)")
 
@@ -112,25 +119,46 @@ if up is not None:
         st.success(f"Saved. Box scores now cover games {sorted(b.game_number.astype(int).unique().tolist())}.")
 
 st.subheader("4 · Grading")
-snaps = C.S.snapshots()
+st.caption("Graded against the projection frozen at kick-off (saved automatically before each game). Manual snapshots are "
+           "used only for games with no kick-off freeze, and only if taken before the game started with the same home side.")
 res = C.results()
-if not snaps or not len(res):
-    st.info("Appears once a snapshot exists and a final score is saved.")
+pm = C.PM.records()
+snaps = C.S.snapshots()
+graded = {}                   # game_number -> (source label, game dict in the snapshot format, player dict)
+for k_, r_ in pm.items():
+    graded[int(k_)] = (("Kick-off freeze" if r_.get("source") != "reconstructed" else "Rebuilt pre-match")
+                       + f" {r_['frozen_utc'][:16].replace('T', ' ')}",
+                       {"home": r_["home"], "away": r_["away"], **r_["summary"], "spread": r_["spread"], "total": r_["total"]},
+                       r_["players"])
+for name in sorted(snaps):    # manual snapshots: latest one taken before kick-off, sides checked
+    try:
+        t_snap = datetime.strptime(name.replace("snapshot_", ""), "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        continue
+    for g in snaps[name]["games"]:
+        gn = int(g["game_number"])
+        if gn in graded and not graded[gn][0].startswith("Snapshot"):
+            continue
+        ko = C.PM.kickoff_utc(gn)
+        if ko is None or t_snap >= ko:
+            continue
+        graded[gn] = (f"Snapshot {name[9:]}", g, g.get("players", {}))
+if not graded or not len(res):
+    st.info("Appears once a game has finished.")
 else:
-    latest = {}
-    for name in sorted(snaps):
-        for g in snaps[name]["games"]:
-            latest[g["game_number"]] = (name, g)
     rr = res.set_index("game_number")
     rows = []
-    for gn, (fn, g) in sorted(latest.items()):
+    for gn, (fn, g, _pl) in sorted(graded.items()):
         if gn not in rr.index:
             continue
         r = rr.loc[gn]
-        hw = float(r.home_goals > r.away_goals)
-        m, t = r.home_goals - r.away_goals, r.home_goals + r.away_goals
-        rows.append({"Game": gn, "Matchup": f"{g['home']} vs {g['away']}", "Snapshot": fn,
-                     "Proj": f"{g['exp_home']:.1f}–{g['exp_away']:.1f}", "Final": f"{int(r.home_goals)}–{int(r.away_goals)}",
+        hg, ag = (r.home_goals, r.away_goals) if r.home == g["home"] else (r.away_goals, r.home_goals)   # orientation-safe
+        if {r.home, r.away} != {g["home"], g["away"]}:
+            continue
+        hw = float(hg > ag)
+        m, t = hg - ag, hg + ag
+        rows.append({"Game": gn, "Matchup": f"{g['home']} vs {g['away']}", "Graded vs": fn,
+                     "Proj": f"{g['exp_home']:.1f}–{g['exp_away']:.1f}", "Final": f"{int(hg)}–{int(ag)}",
                      "P(home win)": g["p_home"], "Brier": (g["p_home"] - hw) ** 2,
                      "Spread": g["spread"], "Covered": bool(m + g["spread"] > 0), "Total": g["total"], "Over": bool(t > g["total"]),
                      "Margin err": m - g["exp_margin"], "Total err": t - g["exp_total"]})
@@ -140,11 +168,13 @@ else:
         st.write(f"Mean Brier **{d.Brier.mean():.3f}** (coin 0.250) · margin MAE **{d['Margin err'].abs().mean():.1f}** · "
                  f"total bias **{d['Total err'].mean():+.1f}** goals")
         b = C.pbox()
-        if b is not None:
-            pr = [{"g": x.g, "pg": latest[x.game_number][1]["players"].get(x.player_uid, {}).get("g"), "a": x.a,
-                   "pa": latest[x.game_number][1]["players"].get(x.player_uid, {}).get("a")}
-                  for x in b.itertuples() if x.game_number in latest]
-            pr = pd.DataFrame([p for p in pr if p["pg"] is not None])
+        if b is not None and len(b):
+            pr = []
+            for x in b.itertuples():
+                pl = graded.get(int(x.game_number), (None, None, {}))[2].get(str(x.player_uid))
+                if pl is not None:
+                    pr.append({"g": x.g, "pg": pl["g"], "a": x.a, "pa": pl["a"]})
+            pr = pd.DataFrame(pr)
             if len(pr):
                 st.write(f"Players (n={len(pr)}): goals MAE {(pr.g - pr.pg).abs().mean():.2f}, bias {(pr.g - pr.pg).mean():+.2f}; "
                          f"assists MAE {(pr.a - pr.pa).abs().mean():.2f}")
