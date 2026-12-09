@@ -1,10 +1,35 @@
+# Light and dark palettes. Viewers switch with the sidebar "Theme" control or the ⋮ menu -> Settings
+# (Light / Dark / Use system setting). Custom cards in app/common.py derive their colours from the active text
+# colour, so they follow either palette.
 [theme]
-base = "light"
+font = "sans serif"
+baseRadius = "medium"
+
+[theme.light]
 primaryColor = "#0B5FFF"
 backgroundColor = "#F6F8FB"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0F172A"
-font = "sans serif"
+borderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+linkColor = "#0B5FFF"
+
+[theme.light.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+
+[theme.dark]
+primaryColor = "#4C8DFF"
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#131C2E"
+textColor = "#E2E8F0"
+borderColor = "#24324A"
+dataframeHeaderBackgroundColor = "#18233A"
+linkColor = "#7AA7FF"
+
+[theme.dark.sidebar]
+backgroundColor = "#0F1729"
+secondaryBackgroundColor = "#16213A"
 
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"

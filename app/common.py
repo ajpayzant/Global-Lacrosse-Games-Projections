@@ -23,47 +23,53 @@ ABBR = {"USA": "USA", "Canada": "CAN", "Haudenosaunee": "HAU", "Australia": "AUS
 
 CSS = """
 <style>
+/* Theme-agnostic: neutrals are mixed from the active text colour (currentColor) and accents are translucent, so
+   every custom card follows the light or dark palette in .streamlit/config.toml. */
+:root {--glg-blue:#0B5FFF;}
 .block-container {padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px;}
-h1 {font-weight: 750; letter-spacing: -0.02em; margin-bottom: .2rem; color:#0F172A;}
-h2, h3 {font-weight: 680; letter-spacing: -0.01em; color:#0F172A;}
-/* ---- sidebar: light, high-contrast ---- */
-[data-testid="stSidebar"] {background: #FFFFFF; border-right: 1px solid #E2E8F0;}
-[data-testid="stSidebar"] h2 {color:#0B5FFF; font-size:1.25rem; margin-bottom:0;}
-[data-testid="stSidebar"] h4 {color:#334155; font-size:.78rem; text-transform:uppercase; letter-spacing:.08em; margin:1rem 0 .3rem;}
-[data-testid="stSidebar"] label, [data-testid="stSidebar"] p, [data-testid="stSidebar"] span {color:#0F172A;}
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {color:#64748B;}
-[data-testid="stSidebar"] [data-testid="stExpander"] {border:1px solid #E2E8F0; border-radius:10px; background:#F8FAFC;}
-.glg-sub {color:#64748B; font-size:.92rem; margin-bottom:1rem;}
-.card {background:#FFFFFF; border:1px solid #E2E8F0; border-radius:14px; padding:18px 22px; box-shadow:0 1px 2px rgba(15,23,42,.04);}
+h1 {font-weight: 750; letter-spacing: -0.02em; margin-bottom: .2rem;}
+h2, h3 {font-weight: 680; letter-spacing: -0.01em;}
+[data-testid="stSidebar"] h2 {color:#3B7BFF; font-size:1.25rem; margin-bottom:0;}
+[data-testid="stSidebar"] h4 {opacity:.75; font-size:.78rem; text-transform:uppercase; letter-spacing:.08em; margin:1rem 0 .3rem;}
+[data-testid="stSidebar"] [data-testid="stExpander"] {border-radius:10px;}
+.glg-sub {opacity:.68; font-size:.92rem; margin-bottom:1rem;}
+.card, .mkt {background: color-mix(in srgb, currentColor 3%, transparent); border:1px solid color-mix(in srgb, currentColor 13%, transparent);
+        border-radius:14px; box-shadow:0 1px 2px rgba(15,23,42,.05);}
+.card {padding:18px 22px;}
 .match {display:flex; align-items:center; justify-content:space-between; gap:16px;}
-.team {display:flex; align-items:center; gap:12px; font-size:1.35rem; font-weight:700; color:#0F172A;}
+.team {display:flex; align-items:center; gap:12px; font-size:1.35rem; font-weight:700;}
 .badge {display:inline-flex; align-items:center; justify-content:center; width:46px; height:46px; border-radius:12px;
-        color:#fff; font-weight:800; font-size:.85rem; letter-spacing:.04em;}
-.score {font-size:2.1rem; font-weight:800; color:#0F172A; text-align:center; line-height:1;}
-.score small {display:block; font-size:.75rem; font-weight:600; color:#64748B; margin-top:6px; letter-spacing:.06em;}
+        color:#fff; font-weight:800; font-size:.85rem; letter-spacing:.04em; box-shadow:0 0 0 1px rgba(255,255,255,.12);}
+.score {font-size:2.1rem; font-weight:800; text-align:center; line-height:1;}
+.score small {display:block; font-size:.75rem; font-weight:600; opacity:.6; margin-top:6px; letter-spacing:.06em;}
 .bar {display:flex; height:10px; border-radius:6px; overflow:hidden; margin-top:14px;}
 .bar div {height:100%;}
-.barlbl {display:flex; justify-content:space-between; font-size:.8rem; color:#475569; margin-top:4px;}
+.barlbl {display:flex; justify-content:space-between; font-size:.8rem; opacity:.75; margin-top:4px;}
 .kpis {display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-top:14px;}
-@media (max-width: 900px) { .kpis {grid-template-columns:repeat(2,1fr);} .match {flex-wrap:wrap;} }
-.kpi {background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:10px 14px;}
-.kpi .l {font-size:.72rem; color:#64748B; text-transform:uppercase; letter-spacing:.06em; font-weight:650;}
-.kpi .v {font-size:1.25rem; font-weight:750; color:#0F172A; margin-top:2px;}
-.kpi .s {font-size:.78rem; color:#475569;}
+@media (max-width: 900px) { .kpis {grid-template-columns:repeat(2,1fr) !important;} .match {flex-wrap:wrap;} }
+.kpi {background: color-mix(in srgb, currentColor 5%, transparent); border:1px solid color-mix(in srgb, currentColor 12%, transparent);
+      border-radius:10px; padding:10px 14px;}
+.kpi .l {font-size:.72rem; opacity:.62; text-transform:uppercase; letter-spacing:.06em; font-weight:650;}
+.kpi .v {font-size:1.25rem; font-weight:750; margin-top:2px;}
+.kpi .s, .kpi .v span {font-size:.78rem; opacity:.75;}
 .pill {display:inline-block; padding:2px 9px; border-radius:999px; font-size:.75rem; font-weight:650; color:#fff;}
-.note {font-size:.8rem; color:#64748B;}
+.note {font-size:.8rem; opacity:.7;}
+.glg-ok {border-left:6px solid #16A34A !important; background: rgba(22,163,74,.10) !important;}
+.glg-ok b.t {color:#16A34A;}
+.glg-info {background: rgba(34,197,94,.09); border:1px solid rgba(34,197,94,.30); border-radius:8px; padding:6px 9px; font-size:.8rem;}
 /* ---- odds board ---- */
-.mkt {background:#FFFFFF; border:1px solid #E2E8F0; border-radius:14px; padding:14px 16px; height:100%;}
-.mkt .t {font-size:.74rem; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:.07em; margin-bottom:10px;}
+.mkt {padding:14px 16px; height:100%;}
+.mkt .t {font-size:.74rem; font-weight:700; opacity:.62; text-transform:uppercase; letter-spacing:.07em; margin-bottom:10px;}
 .tiles {display:grid; gap:10px;}
-.tile {border:1px solid #E2E8F0; border-radius:10px; padding:10px 12px; background:#F8FAFC; position:relative; overflow:hidden;}
-.tile .sel {font-size:.9rem; font-weight:650; color:#0F172A; display:flex; align-items:center; gap:8px;}
+.tile {border:1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius:10px; padding:10px 12px;
+       background: color-mix(in srgb, currentColor 4%, transparent); position:relative; overflow:hidden;}
+.tile .sel {font-size:.9rem; font-weight:650; display:flex; align-items:center; gap:8px;}
 .tile .px {display:flex; align-items:baseline; gap:10px; margin-top:6px;}
-.tile .fair {font-size:1.35rem; font-weight:800; color:#0F172A;}
-.tile .book {font-size:1.0rem; font-weight:700; color:#0B5FFF;}
-.tile .lbl {font-size:.66rem; color:#64748B; text-transform:uppercase; letter-spacing:.06em; margin-right:2px;}
-.tile .tp {font-size:.78rem; color:#475569; margin-top:2px;}
-.tile .pbar {position:absolute; left:0; bottom:0; height:4px; background:#0B5FFF; opacity:.55;}
+.tile .fair {font-size:1.35rem; font-weight:800;}
+.tile .book {font-size:1.0rem; font-weight:700; color:#3B7BFF;}
+.tile .lbl {font-size:.66rem; opacity:.6; text-transform:uppercase; letter-spacing:.06em; margin-right:2px;}
+.tile .tp {font-size:.78rem; opacity:.72; margin-top:2px;}
+.tile .pbar {position:absolute; left:0; bottom:0; height:4px; background:#3B7BFF; opacity:.55;}
 .dot {display:inline-block; width:10px; height:10px; border-radius:3px;}
 </style>
 """
@@ -112,6 +118,7 @@ def sidebar():
     sb = st.sidebar
     sb.markdown("## 🥍 GLG Sixes")
     sb.caption("Men's · Dec 8–13 2026 · The St. James")
+    sb.caption("🌗 Light / dark: ⋮ menu (top right) → Settings → Theme")
     ss = st.session_state
 
     def keep(key, default):
@@ -176,7 +183,7 @@ def sidebar():
     _r, _b, _ls = results(), pbox(), S.read_json("live_status.json", None)
     _fin = ", ".join(f"G{int(x.game_number)} {ABBR.get(x.home, x.home)} {int(x.home_goals)}-{int(x.away_goals)} {ABBR.get(x.away, x.away)}"
                      for x in _r.itertuples()) if len(_r) else "none yet"
-    sb.markdown(f"<div class='note' style='background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:6px 9px'>"
+    sb.markdown(f"<div class='glg-info'>"
                 f"<b>GLG results in model:</b> {_fin}<br>Player box rows: {0 if _b is None else len(_b)}"
                 + (f"<br>Last update: {_ls.get('synced_utc', '?')[:16].replace('T', ' ')} UTC" if _ls else "") + "</div>",
                 unsafe_allow_html=True)
@@ -391,14 +398,34 @@ def reorder_by_moves(current_order, old_rank, new_rank):
     return order
 
 
+def is_dark():
+    """Active theme from the browser (st.context.theme). It can lag one rerun right after a switch."""
+    try:
+        return st.context.theme.type == "dark"
+    except Exception:
+        return False
+
+
+def ink():
+    """Chart ink colour (text / reference lines) for the active theme."""
+    return "#E2E8F0" if is_dark() else "#0F172A"
+
+
+def muted():
+    """Neutral colour for 'off' bars in charts."""
+    return "#475569" if is_dark() else "#CBD5E1"
+
+
 def fig_layout(fig, height, title=None, legend_below=False, **kw):
-    """Consistent Plotly layout with margins sized for the title and legend (nothing clipped)."""
+    """Consistent Plotly layout with margins sized for the title and legend (nothing clipped). Transparent
+    background so the chart sits on the active light / dark theme."""
     fig.update_layout(height=height, title=dict(text=title, x=0, xanchor="left", font=dict(size=14)) if title else None,
                       margin=dict(t=56 if title else 18, b=70 if legend_below else 36, l=10, r=10),
-                      plot_bgcolor="white", paper_bgcolor="white", font=dict(color="#0F172A"),
+                      plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(color=ink()),
                       legend=dict(orientation="h", y=-0.18, x=0) if legend_below else None, **kw)
-    fig.update_xaxes(automargin=True, gridcolor="#EEF2F7")
-    fig.update_yaxes(automargin=True, gridcolor="#EEF2F7")
+    grid = "rgba(148,163,184,.22)"
+    fig.update_xaxes(automargin=True, gridcolor=grid, zerolinecolor=grid)
+    fig.update_yaxes(automargin=True, gridcolor=grid, zerolinecolor=grid)
     return fig
 
 
@@ -479,7 +506,7 @@ def standings_strip(teams=None):
         extra = (f"<div class='s'>top seed {tm.loc[r.Team, 'p_top_seed']:.0%} · title {tm.loc[r.Team, 'p_champion']:.0%}</div>"
                  if tm is not None else "")
         cells.append(f"<div class='kpi' style='border-left:5px solid {COLOR.get(r.Team)}'><div class='l'>#{i} · {r.Team}</div>"
-                     f"<div class='v'>{r.W}-{r.L} <span style='font-size:.85rem;color:#475569'>GD {r.GD:+d} · GF {r.GF}</span></div>"
+                     f"<div class='v'>{r.W}-{r.L} <span>GD {r.GD:+d} · GF {r.GF}</span></div>"
                      f"{extra}</div>")
     st.markdown("<div class='kpis' style='grid-template-columns:repeat(4,1fr);margin:0 0 12px 0'>" + "".join(cells) + "</div>",
                 unsafe_allow_html=True)

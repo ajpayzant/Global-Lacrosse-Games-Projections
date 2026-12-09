@@ -57,7 +57,7 @@ for (n, comp), d in lu.groupby(["nation", "competition"]):
     rows.append({"Team": n, "Event": comp, "Players used": len(d), "On GLG roster": int(on.sum()),
                  "New to this GLG roster": int((P.nation == n).sum() - on.sum()),
                  "GLG talent present": P[P.player_uid.isin(d.player_uid[on])].talent_g.sum() / P[P.nation == n].talent_g.sum()})
-st.dataframe(pd.DataFrame(rows).style.format({"GLG talent present": "{:.0%}"}).bar(subset=["GLG talent present"], color="#BFD4FF", vmin=0, vmax=1),
+st.dataframe(pd.DataFrame(rows).style.format({"GLG talent present": "{:.0%}"}).bar(subset=["GLG talent present"], color="rgba(59,123,255,.35)", vmin=0, vmax=1),
              hide_index=True, width="stretch")
 
 # ---------------- roles (computed live from the warehouse + current model, so they never go stale)
@@ -101,7 +101,7 @@ show = d[["player", "listed_pos", "pos", "prior_kind", "pll_gp", "last_pll_seaso
 pct = ["PLL club goal share", "PLL club shot share", "Champ Series share", "Past intl share", "GLG projected share"]
 st.dataframe(show.style.format({**{c: "{:.1%}" for c in pct}, "NLL pts/gm": "{:.2f}", "PLL pts/gm": "{:.2f}", "PLL GP": "{:.0f}",
                                 "Last PLL season": "{:.0f}"}, na_rep="–")
-             .bar(subset=["GLG projected share"], color="#BFD4FF", vmin=0), hide_index=True, width="stretch", height=520)
+             .bar(subset=["GLG projected share"], color="rgba(59,123,255,.35)", vmin=0), hide_index=True, width="stretch", height=520)
 with st.expander("About these columns"):
   st.caption("PLL columns cover every PLL season 2019–26 (e.g. Lyle Thompson: 19 games in 2021–22, his last PLL seasons). Club shares are "
            "over 10 field players and GLG shares over 11. NLL pts/gm is regular season 2024-25 onward. Flags mark big role changes; they "

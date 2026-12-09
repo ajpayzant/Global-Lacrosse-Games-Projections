@@ -20,16 +20,17 @@ C.page("Depth Chart", "Order the roster, set usage or rule players out, see ever
                       "and review each player's record in sixes, the PLL and the NLL.")
 st.markdown("""<style>
 .dc-head {display:flex; align-items:center; gap:16px; flex-wrap:wrap;}
-.dc-name {font-size:1.5rem; font-weight:750; color:#0F172A;}
+.dc-name {font-size:1.5rem; font-weight:750;}
 .dc-status {padding:3px 11px; border-radius:999px; font-size:.78rem; font-weight:700;}
 .dc-chips {display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
-.dc-chip {background:#F1F5F9; border:1px solid #E2E8F0; border-radius:8px; padding:3px 9px; font-size:.82rem; color:#0F172A;}
-.dc-chip.sit {background:#FFF7ED; border-color:#FED7AA;}
-.dc-chip.out {background:#FEF2F2; border-color:#FECACA; text-decoration:line-through;}
-.dc-chip b {color:#64748B; font-weight:650; margin-right:4px;}
-.dc-lbl {font-size:.72rem; color:#64748B; text-transform:uppercase; letter-spacing:.06em; font-weight:650; margin-top:12px;}
-.dc-pending {background:#EFF6FF; border:1px solid #BFDBFE; border-radius:10px; padding:10px 14px; font-size:.88rem; color:#1E3A8A;}
-.dc-bio {color:#475569; font-size:.92rem; margin:.2rem 0 .6rem;}
+.dc-chip {background: color-mix(in srgb, currentColor 6%, transparent); border:1px solid color-mix(in srgb, currentColor 14%, transparent);
+          border-radius:8px; padding:3px 9px; font-size:.82rem;}
+.dc-chip.sit {background: rgba(249,115,22,.12); border-color: rgba(249,115,22,.40);}
+.dc-chip.out {background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.40); text-decoration:line-through;}
+.dc-chip b {opacity:.6; font-weight:650; margin-right:4px;}
+.dc-lbl {font-size:.72rem; opacity:.62; text-transform:uppercase; letter-spacing:.06em; font-weight:650; margin-top:12px;}
+.dc-pending {background: rgba(59,123,255,.10); border:1px solid rgba(59,123,255,.35); border-radius:10px; padding:10px 14px; font-size:.88rem;}
+.dc-bio {opacity:.78; font-size:.92rem; margin:.2rem 0 .6rem;}
 </style>""", unsafe_allow_html=True)
 
 
@@ -132,7 +133,7 @@ def team_overrides():
 
 TOV = team_overrides()
 edited = team in ov.get("depth", {}) or any(k[0] in ("usage", "player") for k, *_ in TOV)
-status = ("Edited", "#B45309", "#FEF3C7") if edited else ("Model default", "#166534", "#DCFCE7")
+status = ("Edited", "#D97706", "rgba(245,158,11,.16)") if edited else ("Model default", "#16A34A", "rgba(22,163,74,.14)")
 
 
 def chips(df, cls=""):
@@ -312,7 +313,7 @@ with tab_dc:
     right, right2 = st.columns([1.2, 1], gap="large")
     with right:
         f = field[field.active].sort_values("depth_rank", ascending=False)
-        col = [C.COLOR[team] if x else "#CBD5E1" for x in f.dressed_default]
+        col = [C.COLOR[team] if x else C.muted() for x in f.dressed_default]
         lbl = [f"{int(r.depth_rank)}. {r.player}" for r in f.itertuples()]
         fig = go.Figure()
         fig.add_bar(y=lbl, x=f.share_g, orientation="h", marker_color=col, name="Goal share",
@@ -332,7 +333,7 @@ with tab_dc:
         fig2.add_bar(x=u_.depth_rank.astype(int), y=u_.usage_hat, marker_color=C.COLOR[team], opacity=.85, name="Expected usage",
                      customdata=u_.player, hovertemplate="%{customdata}<br>usage %{y:.1%}<extra></extra>")
         fig2.add_scatter(x=u_.depth_rank.astype(int), y=u_.club_touch_share, mode="markers", name="Club touch share",
-                         marker=dict(size=10, color="#0F172A"), customdata=u_.player,
+                         marker=dict(size=10, color=C.ink()), customdata=u_.player,
                          hovertemplate="%{customdata}<br>club touch %{y:.1%}<extra></extra>")
         C.fig_layout(fig2, 90 + 34 * len(f), "Expected usage vs club touch share, by spot", legend_below=True,
                      yaxis_tickformat=".0%", xaxis_dtick=1, xaxis_title="Spot", showlegend=True)

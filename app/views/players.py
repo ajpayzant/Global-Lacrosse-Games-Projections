@@ -71,7 +71,7 @@ with tab1:
         st.stop()
     o = pd.DataFrame(out).sort_values(["Pts"], ascending=False)
     fmt = {"G": "{:.2f}", "A": "{:.2f}", "Pts": "{:.2f}", **({c: "{:.0%}" for c, _, _ in sel if c in o} if disp["view"] == "Projections" else {})}
-    sty = o.style.format(fmt).bar(subset=["Pts"], color="#BFD4FF", vmin=0)
+    sty = o.style.format(fmt).bar(subset=["Pts"], color="rgba(59,123,255,.35)", vmin=0)
     st.dataframe(sty, hide_index=True, width="stretch", height=760)
 
 with tab2:
@@ -86,7 +86,7 @@ with tab2:
     st.dataframe(r.style.format({"10v10 GP": "{:.0f}", "NLL GP": "{:.0f}", "CS GP": "{:.0f}", "Intl GP": "{:.0f}", "GLG GP": "{:.0f}",
                                  "Prior G/gm": "{:.2f}", "Rating G/gm": "{:.2f}", "Rating A/gm": "{:.2f}",
                                  "Goal share": "{:.1%}", "Assist share": "{:.1%}", "No-2pt adj": "{:.2f}"}, na_rep="–")
-                 .bar(subset=["Goal share"], color="#BFD4FF", vmin=0),
+                 .bar(subset=["Goal share"], color="rgba(59,123,255,.35)", vmin=0),
                  hide_index=True, width="stretch", height=700)
     st.caption("Ratings: goals/assists per game at Championship Series scale (≈18.9 team goals). Role = position used by the model "
                "(defenders/SSDMs who score above their position's range are rated as the next role up). Shares decide each "

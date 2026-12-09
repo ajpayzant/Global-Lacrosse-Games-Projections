@@ -65,8 +65,8 @@ if final or live:
             + (" with the overrides saved when it was first rebuilt." if rec is not None else
                " with your current overrides and settings."))
     _ttl = f"FINAL · {final}" if final else "IN PROGRESS"
-    st.markdown(f"<div class='card' style='border-left:6px solid #16A34A;background:#F0FDF4;margin-bottom:10px'>"
-                f"<b style='color:#166534'>{_ttl}</b><br><span class='note'>Projections on this page are the "
+    st.markdown(f"<div class='card glg-ok' style='margin-bottom:10px'>"
+                f"<b class='t'>{_ttl}</b><br><span class='note'>Projections on this page are the "
                 f"<b>pre-match</b> projection, {_how}</span></div>", unsafe_allow_html=True)
 C.match_card(h, a, g, sp, tl, final)
 st.write("")
@@ -191,7 +191,7 @@ elif section == "Game lines":
             C.market_card(f"Spread {h} {Ls:+.1f}", [C.tile_html(f"{h} {Ls:+.1f}", pc, disp, m_game, color=ch),
                                                      C.tile_html(f"{a} {-Ls:+.1f}", 1 - pc, disp, m_game, color=ca)])
             lad = go.Figure(go.Scatter(x=lines_sp, y=[(marg + L_ > 0).mean() for L_ in lines_sp], mode="lines+markers", line=dict(color=ch)))
-            lad.add_vline(x=Ls, line_dash="dot", line_color="#94A3B8")
+            lad.add_vline(x=Ls, line_dash="dot", line_color="rgba(148,163,184,.8)")
             C.fig_layout(lad, 230, None, yaxis_tickformat=".0%", xaxis_title=f"{h} spread", yaxis_title="cover %")
             st.plotly_chart(lad, width="stretch", key="lad_sp")
         with a2:
@@ -199,8 +199,8 @@ elif section == "Game lines":
             Lt = st.select_slider("Alternate total", options=lines_t, value=tl if tl in lines_t else lines_t[7])
             po = float((tot > Lt).mean())
             C.market_card(f"Total {Lt}", [C.tile_html(f"Over {Lt}", po, disp, m_game), C.tile_html(f"Under {Lt}", 1 - po, disp, m_game)])
-            lad = go.Figure(go.Scatter(x=lines_t, y=[(tot > L_).mean() for L_ in lines_t], mode="lines+markers", line=dict(color="#0B5FFF")))
-            lad.add_vline(x=Lt, line_dash="dot", line_color="#94A3B8")
+            lad = go.Figure(go.Scatter(x=lines_t, y=[(tot > L_).mean() for L_ in lines_t], mode="lines+markers", line=dict(color="#3B7BFF")))
+            lad.add_vline(x=Lt, line_dash="dot", line_color="rgba(148,163,184,.8)")
             C.fig_layout(lad, 230, None, yaxis_tickformat=".0%", xaxis_title="total line", yaxis_title="over %")
             st.plotly_chart(lad, width="stretch", key="lad_tot")
         # ---- team totals + regulation 3-way
@@ -241,7 +241,7 @@ elif section == "Game lines":
         cc = st.columns([1, 1])
         cc[0].dataframe(proj, hide_index=True, width="stretch", height=390)
         sc = pd.crosstab(np.clip(sim["gh"], 5, 30), np.clip(sim["ga"], 5, 30), normalize=True)
-        fig = go.Figure(go.Heatmap(z=sc.values, x=sc.columns, y=sc.index, colorscale="Blues",
+        fig = go.Figure(go.Heatmap(z=sc.values, x=sc.columns, y=sc.index, colorscale=[[0, "rgba(59,123,255,0)"], [0.15, "rgba(59,123,255,.25)"], [1, "#1D4ED8" if not C.is_dark() else "#7AA7FF"]],
                                    hovertemplate=h + " %{y} – " + a + " %{x}: %{z:.2%}<extra></extra>"))
         C.fig_layout(fig, 400, "Final score probability", xaxis_title=a, yaxis_title=h)
         cc[1].plotly_chart(fig, width="stretch")
@@ -369,7 +369,7 @@ elif section == "Player props":
         X = {"Goals": G_, "Assists": A_, "Points": G_ + A_}[stat]
         xs = np.arange(0, max(int(np.percentile(X, 99.5)), 3) + 1)
         fig = go.Figure(go.Bar(x=xs, y=[(X == v).mean() for v in xs],
-                               marker_color=[C.COLOR.get(nat) if v > L else "#CBD5E1" for v in xs]))
+                               marker_color=[C.COLOR.get(nat) if v > L else C.muted() for v in xs]))
         C.fig_layout(fig, 260, f"{who}: {stat.lower()} distribution (over {L} in colour)", yaxis_tickformat=".0%")
         st.plotly_chart(fig, width="stretch", key="pdist")
         lad = []
@@ -437,8 +437,8 @@ else:
     f1 = go.Figure(go.Bar(x=xs, y=[(m == x).mean() for x in xs], marker_color=[C.COLOR[h] if x > 0 else C.COLOR[a] for x in xs]))
     C.fig_layout(f1, 340, f"Margin ({h} − {a})", yaxis_tickformat=".0%")
     xt = np.arange(tot.min(), tot.max() + 1)
-    f2 = go.Figure(go.Bar(x=xt, y=[(tot == x).mean() for x in xt], marker_color="#0B5FFF"))
-    f2.add_vline(x=tl, line_dash="dash", line_color="#0F172A", annotation_text=f"main {tl}")
+    f2 = go.Figure(go.Bar(x=xt, y=[(tot == x).mean() for x in xt], marker_color="#3B7BFF"))
+    f2.add_vline(x=tl, line_dash="dash", line_color=C.ink(), annotation_text=f"main {tl}")
     C.fig_layout(f2, 340, "Total goals", yaxis_tickformat=".0%")
     cc[0].plotly_chart(f1, width="stretch")
     cc[1].plotly_chart(f2, width="stretch")
