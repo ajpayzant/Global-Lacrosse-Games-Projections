@@ -168,6 +168,13 @@ def sidebar():
                 ss.pop(k_, None)
             st.rerun()
     sb.caption(f"Saved data: {'GitHub Gist (cloud)' if S.backend() == 'gist' else 'local files'}")
+    _r, _b, _ls = results(), pbox(), S.read_json("live_status.json", None)
+    _fin = ", ".join(f"G{int(x.game_number)} {ABBR.get(x.home, x.home)} {int(x.home_goals)}-{int(x.away_goals)} {ABBR.get(x.away, x.away)}"
+                     for x in _r.itertuples()) if len(_r) else "none yet"
+    sb.markdown(f"<div class='note' style='background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:6px 9px'>"
+                f"<b>GLG results in model:</b> {_fin}<br>Player box rows: {0 if _b is None else len(_b)}"
+                + (f"<br>Last update: {_ls.get('synced_utc', '?')[:16].replace('T', ' ')} UTC" if _ls else "") + "</div>",
+                unsafe_allow_html=True)
     ov = E.load_overrides()
     n_ov = sum(len(v) if isinstance(v, dict) else 1 for k_, v in ov.items() if v)
     if n_ov:

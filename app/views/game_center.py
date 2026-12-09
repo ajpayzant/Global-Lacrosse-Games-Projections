@@ -14,12 +14,23 @@ C.page("Game Center", f"Environment {env[0]:.2f} goals/team (±{env[1]:.0%}) · 
 
 # ---------------- game selector
 games = [r for r in sch.itertuples() if r.home != "TBD"]
-labels = {f"G{int(r.game_number)} · {pd.Timestamp(r.date):%a %b %d} {r.local_time_ET} · {r.home} vs {r.away} · {r.stage_lbl}": (r.home, r.away, int(r.game_number)) for r in games}
+
+
+def _glabel(r):
+    gn_ = int(r.game_number)
+    if done is not None and gn_ in done.index:
+        d_ = done.loc[gn_]
+        return f"✅ G{gn_} · FINAL · {d_['home']} {int(d_['home_goals'])} – {int(d_['away_goals'])} {d_['away']} · {r.stage_lbl}"
+    return f"G{gn_} · {pd.Timestamp(r.date):%a %b %d} {r.local_time_ET} · {r.home} vs {r.away} · {r.stage_lbl}"
+
+
+labels = {_glabel(r): (r.home, r.away, int(r.game_number)) for r in games}
 for i, x in enumerate(C.NATIONS):
     for y in C.NATIONS[i + 1:]:
         labels[f"Hypothetical · {x} vs {y}"] = (x, y, None)
 c1, c2 = st.columns([3, 1])
-pick = c1.selectbox("Game", list(labels), label_visibility="collapsed")
+_first_open = next((i for i, (k_, v_) in enumerate(labels.items()) if not k_.startswith("✅")), 0)
+pick = c1.selectbox("Game", list(labels), index=_first_open, label_visibility="collapsed")
 h, a, gn = labels[pick]
 row = next((r for r in games if gn is not None and int(r.game_number) == gn), None)
 sim = C.game(settings, h, a, gn)               # always simulated in the scheduled orientation (game overrides are by side)
@@ -31,7 +42,28 @@ if c2.toggle("Swap sides", False):
     sim = C.swap_sim(sim)
 g = C.E.game_summary(sim)
 sp, tl = C.E.main_lines(sim)
+if final:
+    st.markdown(f"<div class='card' style='border-left:6px solid #16A34A;background:#F0FDF4;margin-bottom:10px'>"
+                f"<b style='color:#166534'>FINAL · {final}</b><br><span class='note'>This game is over and is now used by the model "
+                f"(team ratings, scoring environment and player shares for the remaining games). The card below is the model's "
+                f"projection for it with today's ratings, for reference.</span></div>", unsafe_allow_html=True)
 C.match_card(h, a, g, sp, tl, final)
+if final:
+    _b = C.pbox()
+    if _b is not None and len(_b) and gn in set(_b.game_number.astype(int)):
+        with st.expander("Actual box score", expanded=True):
+            PI_ = P.set_index("player_uid")
+            bx = _b[_b.game_number.astype(int) == gn].copy()
+            bx["Team"] = bx.player_uid.map(PI_.nation).map(C.ABBR)
+            bx["Player"] = bx.player_uid.map(PI_.player)
+            bx["Pts"] = bx.g + bx.a
+            cols_ = [c_ for c_ in ("Team", "Player", "g", "a", "Pts", "shots", "touches", "saves", "goals_against") if c_ in bx]
+            st.dataframe(bx[cols_].sort_values(["Team", "Pts"], ascending=[True, False]), hide_index=True, width="stretch",
+                         column_config={"g": "G", "a": "A", "shots": "Shots", "touches": "Touches", "saves": "Saves",
+                                        "goals_against": "GA"})
+    else:
+        st.caption("Player box score for this game is not loaded yet (it comes from the PLL stats API via the 'GLG results "
+                   "update' Action).")
 st.write("")
 
 section = st.segmented_control("Section", ["Game lines", "Player props", "Lineups", "Distributions"], default="Game lines",
