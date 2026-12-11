@@ -8,9 +8,11 @@ and the scores differ (sixes overtime keeps going until a period ends with a lea
 
     python glg/public_results.py glg_live          # write glg_live/results.csv (+ player_box.csv for finals)
 
-Player box scores: the public matchup page (/matchup/intlm/<slug>) embeds homePlayers / awayPlayers with each
-player's game stats (goals, assists, shots, touches, saves, goals against, ...). Written in the same player_box.csv
-format as the API scrape, so glg.live_sync.apply merges it.
+Player box scores: the public matchup page (/matchup/intlm/<slug>) embeds homePlayers / awayPlayers, but their stats
+are each player's TOURNAMENT TOTALS so far (gamesPlayed counts up), not that game's line. They are written with
+basis="totals" and games_played; glg.live_sync.apply turns them into the game's box by subtracting the player's saved
+earlier games, and checks the result against the final score. Totals isolate a game only while it is the latest final
+for both teams, so a game is fetched only then (games are processed in order on every run).
 """
 from __future__ import annotations
 
@@ -82,7 +84,7 @@ def fetch(timeout=30) -> list[dict]:
 MATCHUP = "https://premierlacrosseleague.com/matchup/intlm/{slug}"
 BOX_COLS = ["game_number", "slug", "team", "official_id", "first_name", "last_name", "position", "goals", "assists", "shots",
             "shots_on_goal", "ground_balls", "turnovers", "caused_turnovers", "saves", "goals_against", "touches",
-            "two_point_goals"]
+            "two_point_goals", "games_played", "basis"]
 
 
 def _array(t: str, key: str) -> list:
@@ -117,6 +119,7 @@ def fetch_box(slug: str, game_number: int, timeout=30) -> list[dict]:
                 continue                                   # dressed but did not play / no stats yet
             team = (o.get("team") or {}).get("officialId") if isinstance(o.get("team"), dict) else o.get("teamId")
             rows.append({"game_number": game_number, "slug": slug, "team": team, "official_id": o.get("officialId"),
+                         "games_played": st.get("gamesPlayed"), "basis": "totals",
                          "first_name": o.get("firstName"), "last_name": o.get("lastName"),
                          "position": (o.get("team") or {}).get("position") if isinstance(o.get("team"), dict) else o.get("position"),
                          "goals": st.get("goals"), "assists": st.get("assists"), "shots": st.get("shots"),
@@ -164,22 +167,20 @@ def write(out_dir="glg_live", merge_api=True, box=True) -> list[dict]:
                 have = list(csv.DictReader(f))
         have_g = {int(float(r["game_number"])) for r in have if r.get("game_number") and r.get("goals") not in (None, "")}
         new = []
-        for r in rows:
-            if str(r["status"]) in ("3", "3.0") and int(float(r["game_number"])) not in have_g and r.get("slug"):
-                try:
-                    b = fetch_box(r["slug"], int(float(r["game_number"])))
-                except requests.RequestException as e:
-                    print(f"box score G{r['game_number']}: {e!r}")
-                    continue
-                num = lambda v: None if v in (None, "") else int(float(v))
-                tg = {r["home_id"]: num(r["home_goals"]), r["away_id"]: num(r["away_goals"])}
-                sums = {}
-                for x in b:
-                    sums[x["team"]] = sums.get(x["team"], 0) + int(x["goals"] or 0)
-                if b and all(sums.get(k) == v for k, v in tg.items() if v is not None):
-                    new += b
-                else:
-                    print(f"box score G{r['game_number']}: player goals {sums} do not match the score {tg}; skipped")
+        fin = [r for r in rows if str(r["status"]) in ("3", "3.0")]
+        for r in fin:
+            gno = int(float(r["game_number"]))
+            if gno in have_g or not r.get("slug"):
+                continue
+            teams = {r["home_id"], r["away_id"]}
+            if any(int(float(x["game_number"])) > gno and teams & {x["home_id"], x["away_id"]} for x in fin):
+                print(f"box score G{gno}: a later game is final for these teams, so tournament totals can't isolate "
+                      f"it (needs the API box)")
+                continue
+            try:
+                new += fetch_box(r["slug"], gno)
+            except requests.RequestException as e:
+                print(f"box score G{gno}: {e!r}")
         with open(bp, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=BOX_COLS, extrasaction="ignore")
             w.writeheader()

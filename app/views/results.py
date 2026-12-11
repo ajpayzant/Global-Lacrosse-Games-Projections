@@ -24,8 +24,9 @@ elif ls_:
 else:
     st.info("No automatic update has run yet.")
 if st.button("🔄 Fetch latest results now", type="primary",
-             help="Reads final scores from the public PLL schedule page and applies them (no token needed). "
-                  "Player box scores come from the nightly GitHub Action (PLL stats API)."):
+             help="Reads final scores and player box scores from the public PLL pages and applies them (no token "
+                  "needed). Run it after each session: the public page shows tournament totals, so each game's "
+                  "box is worked out while it is the teams' latest game."):
     import tempfile
     from glg import live_sync, public_results
     try:
@@ -36,7 +37,8 @@ if st.button("🔄 Fetch latest results now", type="primary",
         fin = [r for r in rows if str(r["status"]) == "3"]
         st.session_state["fetch_msg"] = (f"Finals applied: " + (", ".join(f"G{r['game_number']} {r['home_id']} {r['home_goals']}-"
                                          f"{r['away_goals']} {r['away_id']}" for r in fin) or "none yet")
-                                         + (f" · matchups filled: {res_['matchups_filled']}" if res_.get("matchups_filled") else ""))
+                                         + (f" · matchups filled: {res_['matchups_filled']}" if res_.get("matchups_filled") else "")
+                                         + (" · " + "; ".join(res_["box_notes"]) if res_.get("box_notes") else ""))
     except Exception as e:
         st.session_state["fetch_msg"] = f"Could not fetch results: {e!r}"
     st.rerun()

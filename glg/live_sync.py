@@ -59,6 +59,44 @@ def _read(p):
         return pd.DataFrame()
 
 
+STATS = ["g", "a", "shots", "touches", "saves", "goals_against"]
+
+
+def _from_totals(new: pd.DataFrame, old: pd.DataFrame | None, cur: pd.DataFrame):
+    """Rows scraped as tournament totals -> that game's line: minus the player's saved earlier games. Players whose
+    games played didn't move did not play the game. A game is kept only if every player resolves and each
+    team's player goals add up to its final score; per-game rows (basis != totals) pass through unchanged."""
+    notes, keep = [], []
+    old = old if old is not None else pd.DataFrame(columns=["game_number", "player_uid"] + STATS)
+    for gno, d in new.groupby("game_number"):
+        if not d._totals.any():
+            keep.append(d)
+            continue
+        prev = old[old.game_number.astype(int) < int(gno)]
+        sums = prev.groupby("player_uid")[STATS].sum()
+        n_prev = prev.groupby("player_uid").game_number.nunique()
+        d = d.copy()
+        # games played above his saved games = he played this one (a dressed-but-empty earlier game was never saved,
+        # but it adds nothing to the totals, so the subtraction is still right). A missing earlier box with real
+        # stats can't slip through: the "latest final" rule in public_results and the score check below stop it.
+        np_ = d.player_uid.map(n_prev).fillna(0)
+        d = d[d._gp > np_]
+        for c in STATS:
+            d[c] = d[c].astype(float) - d.player_uid.map(sums[c]).fillna(0).astype(float)
+        d = d[d[STATS].fillna(0).abs().sum(axis=1) > 0]
+        score = cur.loc[int(gno)] if int(gno) in cur.index else None
+        tg = {} if score is None else {score.home: score.home_goals, score.away: score.away_goals}
+        got = d.groupby("_nation").g.sum().to_dict()
+        if not tg or any(got.get(k, 0) != v for k, v in tg.items()) or (d[STATS] < 0).any().any():
+            notes.append(f"G{gno}: skipped, derived player goals {got} do not match the score {tg}")
+            continue
+        d["g"], d["a"] = d.g.astype(int), d.a.astype(int)
+        keep.append(d)
+        notes.append(f"G{gno}: box derived from tournament totals ({len(d)} players)")
+    cols = ["game_number", "player_uid"] + STATS
+    return (pd.concat(keep, ignore_index=True)[cols] if keep else pd.DataFrame(columns=cols)), notes
+
+
 def roster_ids():
     import duckdb
     con = duckdb.connect(str(ROOT / "warehouse" / "sixes.duckdb"), read_only=True)
@@ -129,9 +167,14 @@ def apply(src_dir="glg_live"):
             num = lambda v: (None if pd.isna(v) else float(v))
             rows.append({"game_number": int(b.game_number), "player_uid": cand.player_uid.iloc[0],
                          "g": int(b.goals or 0) if pd.notna(b.goals) else 0, "a": int(b.assists or 0) if pd.notna(b.assists) else 0,
-                         "shots": num(b.shots), "touches": num(b.touches), "saves": num(b.saves), "goals_against": num(b.goals_against)})
+                         "shots": num(b.shots), "touches": num(b.touches), "saves": num(b.saves), "goals_against": num(b.goals_against),
+                         "_nation": nat, "_gp": num(getattr(b, "games_played", None)),
+                         "_totals": str(getattr(b, "basis", "")) == "totals"})
         new = pd.DataFrame(rows)
         old = S.read_csv("glg_player_games.csv")
+        if len(new):
+            new, notes = _from_totals(new, old, cur)
+            out["box_notes"] = notes
         if old is not None and len(old) and len(new):
             old = old[~old.game_number.isin(new.game_number.unique())]
         merged = pd.concat([d for d in (old, new) if d is not None and len(d)], ignore_index=True) if len(new) else old
