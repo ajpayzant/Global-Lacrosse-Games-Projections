@@ -12,7 +12,6 @@ GLG_GITHUB_TOKEN set) or to data/glg/ locally:
 """
 from __future__ import annotations
 
-import io
 import json
 import re
 import sys
@@ -181,6 +180,14 @@ def apply(src_dir="glg_live"):
         if merged is not None and len(merged):
             S.write_csv("glg_player_games.csv", merged)
         out["box_rows"] = int(len(new))
+    # play-by-play of finished games (stats site GLG API), kept as glg_playlogs.json {game_number: [plays]}
+    pls = sorted(src.glob("playlogs_G*.json"))
+    if pls:
+        store = S.read_json("glg_playlogs.json", {}) or {}
+        for f in pls:
+            store[f.stem.split("_G")[-1]] = json.loads(f.read_text(encoding="utf-8"))
+        S.write_json("glg_playlogs.json", store)
+        out["playlog_games"] = sorted(int(k) for k in store)
     S.write_json("live_status.json", out)
     return out
 

@@ -24,9 +24,8 @@ elif ls_:
 else:
     st.info("No automatic update has run yet.")
 if st.button("🔄 Fetch latest results now", type="primary",
-             help="Reads final scores and player box scores from the public PLL pages and applies them (no token "
-                  "needed). Run it after each session: the public page shows tournament totals, so each game's "
-                  "box is worked out while it is the teams' latest game."):
+             help="Reads final scores, each game's player box score and play-by-play from the PLL stats site (no "
+                  "token needed) and applies them."):
     import tempfile
     from glg import live_sync, public_results
     try:
@@ -44,9 +43,8 @@ if st.button("🔄 Fetch latest results now", type="primary",
     st.rerun()
 if st.session_state.get("fetch_msg"):
     st.info(st.session_state.pop("fetch_msg"))
-st.caption("The GitHub Action 'GLG results update' scrapes completed games from the PLL stats API every night after the "
-           "day's games (and on demand: repo → Actions → GLG results update → Run workflow) and merges finals and player box "
-           "scores here. Manual entries below still work and are kept for games the scrape has not finalised.")
+st.caption("The GitHub Action 'GLG results update' runs after each session (and on demand: repo → Actions → GLG results "
+           "update → Run workflow): finals, each game's player box score and play-by-play from the PLL stats site. Manual entries below still work and are kept for games the scrape has not finalised.")
 
 st.subheader("1 · Pre-match freeze")
 _pm = C.PM.records()

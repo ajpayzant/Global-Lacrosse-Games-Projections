@@ -52,7 +52,7 @@ jobs:
         if: env.PLL_BEARER_TOKEN != ''
         continue-on-error: true
         run: python scripts/scrape_glg_live.py
-      - name: Scores + player box scores from the public PLL pages (fills anything the API missed)
+      - name: Scores, per-game player box scores and play-by-play (stats site GLG API, no token)
         continue-on-error: true
         run: python glg/public_results.py glg_live
       - name: Merge into the app's saved data (Gist)

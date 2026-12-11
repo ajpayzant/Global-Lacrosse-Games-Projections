@@ -8,7 +8,12 @@ and the scores differ (sixes overtime keeps going until a period ends with a lea
 
     python glg/public_results.py glg_live          # write glg_live/results.csv (+ player_box.csv for finals)
 
-Player box scores: the public matchup page (/matchup/intlm/<slug>) embeds homePlayers / awayPlayers, but their stats
+Player box scores (primary): the PLL stats site's open GLG API, the same calls the stats.premierlacrosseleague.com
+game page makes (no token): /api/glg/intlm/games/<slug>/players/stats is each player's line for THAT game, and
+/api/glg/intlm/games/<slug>/playlogs is the play-by-play (saved to playlogs_G<n>.json). Every box is checked against
+the final score.
+
+Fallback: the public matchup page (/matchup/intlm/<slug>) embeds homePlayers / awayPlayers, but their stats
 are each player's TOURNAMENT TOTALS so far (gamesPlayed counts up), not that game's line. They are written with
 basis="totals" and games_played; glg.live_sync.apply turns them into the game's box by subtracting the player's saved
 earlier games, and checks the result against the final score. Totals isolate a game only while it is the latest final
@@ -82,6 +87,35 @@ def fetch(timeout=30) -> list[dict]:
 
 
 MATCHUP = "https://premierlacrosseleague.com/matchup/intlm/{slug}"
+GLG_API = "https://stats.premierlacrosseleague.com/api/glg/intlm/games/{slug}"
+GLG_HEADERS = {"User-Agent": "Mozilla/5.0", "accept": "*/*", "content-type": "application/json",
+               "referer": "https://stats.premierlacrosseleague.com/"}
+
+
+def fetch_game_box(slug: str, game_number: int, timeout=30) -> list[dict]:
+    """The game's own player box from the stats site's GLG API ([] if it has none yet)."""
+    r = requests.get(GLG_API.format(slug=slug) + "/players/stats", headers=GLG_HEADERS, timeout=timeout)
+    if r.status_code == 404:
+        return []
+    r.raise_for_status()
+    rows = []
+    for o in (r.json().get("data") or {}).get("items") or []:
+        rows.append({"game_number": game_number, "slug": slug, "team": o.get("teamId"), "official_id": o.get("officialId"),
+                     "first_name": o.get("firstName"), "last_name": o.get("lastName"), "position": o.get("position"),
+                     "goals": o.get("goals"), "assists": o.get("assists"), "shots": o.get("shots"),
+                     "shots_on_goal": o.get("shotsOnGoal"), "ground_balls": o.get("groundBalls"),
+                     "turnovers": o.get("turnovers"), "caused_turnovers": o.get("causedTurnovers"),
+                     "saves": o.get("saves"), "goals_against": o.get("goalsAgainst"), "touches": o.get("touches"),
+                     "two_point_goals": o.get("twoPointGoals"), "games_played": o.get("gamesPlayed"), "basis": "game"})
+    return rows
+
+
+def fetch_playlogs(slug: str, timeout=30) -> list[dict]:
+    r = requests.get(GLG_API.format(slug=slug) + "/playlogs", headers=GLG_HEADERS, timeout=timeout)
+    if r.status_code == 404:
+        return []
+    r.raise_for_status()
+    return (r.json().get("data") or {}).get("items") or []
 BOX_COLS = ["game_number", "slug", "team", "official_id", "first_name", "last_name", "position", "goals", "assists", "shots",
             "shots_on_goal", "ground_balls", "turnovers", "caused_turnovers", "saves", "goals_against", "touches",
             "two_point_goals", "games_played", "basis"]
@@ -168,10 +202,33 @@ def write(out_dir="glg_live", merge_api=True, box=True) -> list[dict]:
         have_g = {int(float(r["game_number"])) for r in have if r.get("game_number") and r.get("goals") not in (None, "")}
         new = []
         fin = [r for r in rows if str(r["status"]) in ("3", "3.0")]
+        num = lambda v: None if v in (None, "") else int(float(v))
         for r in fin:
             gno = int(float(r["game_number"]))
-            if gno in have_g or not r.get("slug"):
+            if not r.get("slug"):
                 continue
+            try:                                            # play-by-play, refreshed every run
+                pl = fetch_playlogs(r["slug"])
+                if pl:
+                    (out / f"playlogs_G{gno}.json").write_text(json.dumps(pl), encoding="utf-8")
+            except requests.RequestException as e:
+                print(f"play-by-play G{gno}: {e!r}")
+            if gno in have_g:
+                continue
+            try:                                            # the game's own box (stats site GLG API)
+                b = fetch_game_box(r["slug"], gno)
+            except requests.RequestException as e:
+                print(f"box score G{gno} (stats API): {e!r}")
+                b = []
+            tg = {r["home_id"]: num(r["home_goals"]), r["away_id"]: num(r["away_goals"])}
+            sums = {}
+            for x in b:
+                sums[x["team"]] = sums.get(x["team"], 0) + int(x["goals"] or 0)
+            if b and all(sums.get(k) == v for k, v in tg.items() if v is not None):
+                new += b
+                continue
+            if b:
+                print(f"box score G{gno} (stats API): player goals {sums} do not match the score {tg}; trying the fallback")
             teams = {r["home_id"], r["away_id"]}
             if any(int(float(x["game_number"])) > gno and teams & {x["home_id"], x["away_id"]} for x in fin):
                 print(f"box score G{gno}: a later game is final for these teams, so tournament totals can't isolate "
