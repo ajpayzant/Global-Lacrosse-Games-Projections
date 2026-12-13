@@ -128,6 +128,7 @@ def _game_share(df, col):
 
 P0 = P0.assign(game_g=_game_share(P0, "share_g"), game_a=_game_share(P0, "share_a"))
 D["game_g"], D["game_a"] = _game_share(D, "share_g"), _game_share(D, "share_a")
+D["game_u"] = _game_share(D, "usage_hat")          # touch share of the game: sits = 0, dressed re-scaled to 100%
 D = D.merge(P0[["player_uid", "game_g", "game_a", "depth_rank"]].rename(
     columns={"game_g": "base_g", "game_a": "base_a", "depth_rank": "base_rank"}), on="player_uid", how="left")
 
@@ -154,7 +155,7 @@ def team_overrides():
     for u, v in ov.get("usage", {}).items():
         if u in nm and v not in (None, ""):
             base = d.loc[d.player_uid == u, "usage_hat"].iloc[0]
-            rows.append((("usage", u), "Usage share", nm[u], f"{float(v):.1%} (model {base:.1%})" if pd.notna(base) else f"{float(v):.1%}"))
+            rows.append((("usage", u), "Usage share", nm[u], f"{float(v):.1%} (model {base:.1%} of dressed usage)" if pd.notna(base) else f"{float(v):.1%}"))
     for u, o in po.items():
         if u not in nm:
             continue
@@ -244,54 +245,54 @@ with tab_dc:
         "OUT": ~field.active,
         "Usage override": pd.to_numeric(pd.Series([ov.get("usage", {}).get(u) for u in field.player_uid]), errors="coerce").astype(float),
         # model projection
-        "Touch share": field.usage_hat,
-        "Goal share": field.game_g.fillna(0.0),
-        "Assist share": field.game_a.fillna(0.0),
-        "vs model": (field.game_g.fillna(0.0) - field.base_g.fillna(0.0)) * 100,
+        "Touch %": field.game_u.fillna(0.0),
+        "Goal %": field.game_g.fillna(0.0),
+        "Assist %": field.game_a.fillna(0.0),
+        "Δ goal %": (field.game_g.fillna(0.0) - field.base_g.fillna(0.0)) * 100,
         "Model spot": field.base_rank,
-        "Rating G": field.talent_g, "Rating A": field.talent_a,
-        "Prior from": field.prior_kind,
-        # GLG so far
-        "GLG GP": gp_,
-        "GLG G": field.get("glg_g"), "GLG A": field.get("glg_a"),
-        "GLG G/g": per("glg_g"), "GLG A/g": per("glg_a"), "GLG P/g": (per("glg_g") + per("glg_a")),
-        "GLG shots/g": field.get("glg_sh_pg"), "GLG touches/g": field.get("glg_tch_pg"),
-        "GLG touch share": field.get("glg_touch_sh"),
+        "G rating": field.talent_g, "A rating": field.talent_a,
+        "Based on": field.prior_kind,
+        # GLG
+        "GP": gp_,
+        "G": field.get("glg_g"), "A": field.get("glg_a"),
+        "G/gm": per("glg_g"), "A/gm": per("glg_a"), "P/gm": (per("glg_g") + per("glg_a")),
+        "Shots/gm": field.get("glg_sh_pg"), "Touches/gm": field.get("glg_tch_pg"),
+        "Touch % (GLG)": field.get("glg_touch_sh"),
         # pro
-        "PLL GP 24-26": field.pll_gp24, "PLL G/g": field.pll_g24, "PLL A/g": field.pll_a24, "PLL shots/g": field.pll_sh24,
-        "PLL shot %": field.pll_shpct24, "PLL touch share": field.club_touch_share, "PLL shot share": field.shot_share,
-        "PLL career GP": field.pll_gp, "PLL career P/g": field.pll_ppg,
-        "NLL GP": field.nll_gp23, "NLL G/g": field.nll_g23, "NLL A/g": field.nll_a23, "NLL P/g": field.nll_ppg23,
+        "PLL GP": field.pll_gp24, "PLL G/gm": field.pll_g24, "PLL A/gm": field.pll_a24, "PLL shots/gm": field.pll_sh24,
+        "PLL sh%": field.pll_shpct24, "PLL touch %": field.club_touch_share, "PLL shot %": field.shot_share,
+        "Career GP": field.pll_gp, "Career P/gm": field.pll_ppg,
+        "NLL GP": field.nll_gp23, "NLL G/gm": field.nll_g23, "NLL A/gm": field.nll_a23, "NLL P/gm": field.nll_ppg23,
         # sixes history
-        "CS GP": field.get("pll_cs_gp"), "CS G/g": field.get("pll_cs_g"), "CS A/g": field.get("pll_cs_a"),
-        "CS goal share": field.get("pll_cs_gshare"), "CS touches/g": field.get("pll_cs_tch"),
-        "Intl GP": field.get("intl_gp"), "Intl G/g": field.get("intl_g"), "Intl A/g": field.get("intl_a"),
-        "Intl shots/g": field.get("intl_sh"), "Intl goal share": field.get("intl_gshare"),
+        "CS GP": field.get("pll_cs_gp"), "CS G/gm": field.get("pll_cs_g"), "CS A/gm": field.get("pll_cs_a"),
+        "CS goal %": field.get("pll_cs_gshare"), "CS touches/gm": field.get("pll_cs_tch"),
+        "Intl GP": field.get("intl_gp"), "Intl G/gm": field.get("intl_g"), "Intl A/gm": field.get("intl_a"),
+        "Intl shots/gm": field.get("intl_sh"), "Intl goal %": field.get("intl_gshare"),
     })
     VIEWS = {
-        "Model projection": ["Touch share", "Goal share", "Assist share", "vs model", "Model spot", "Rating G", "Rating A",
-                             "Prior from"],
-        "GLG so far": ["GLG GP", "GLG G", "GLG A", "GLG G/g", "GLG A/g", "GLG P/g", "GLG shots/g", "GLG touches/g",
-                       "GLG touch share", "Goal share"],
-        "Pro (PLL / NLL)": ["PLL GP 24-26", "PLL G/g", "PLL A/g", "PLL shots/g", "PLL shot %", "PLL touch share",
-                            "PLL shot share", "PLL career GP", "PLL career P/g", "NLL GP", "NLL G/g", "NLL A/g", "NLL P/g"],
-        "Sixes history": ["CS GP", "CS G/g", "CS A/g", "CS goal share", "CS touches/g", "Intl GP", "Intl G/g", "Intl A/g",
-                          "Intl shots/g", "Intl goal share", "Goal share"],
+        "Model": ["Touch %", "Goal %", "Assist %", "Δ goal %", "Model spot", "G rating", "A rating",
+                             "Based on"],
+        "GLG": ["GP", "G", "A", "G/gm", "A/gm", "P/gm", "Shots/gm", "Touches/gm",
+                       "Touch % (GLG)", "Goal %"],
+        "Pro": ["PLL GP", "PLL G/gm", "PLL A/gm", "PLL shots/gm", "PLL sh%", "PLL touch %",
+                            "PLL shot %", "Career GP", "Career P/gm", "NLL GP", "NLL G/gm", "NLL A/gm", "NLL P/gm"],
+        "Sixes": ["CS GP", "CS G/gm", "CS A/gm", "CS goal %", "CS touches/gm", "Intl GP", "Intl G/gm", "Intl A/gm",
+                          "Intl shots/gm", "Intl goal %", "Goal %"],
     }
     VIEW_HELP = {
-        "Model projection": "What the model uses for the next game: touch (usage) share, share of the team's goals and assists "
+        "Model": "What the model uses for the next game: touch (usage) share, share of the team's goals and assists "
                             "(players who sit 0%), the change your overrides make, and his per-game goal / assist ratings.",
-        "GLG so far": "This tournament: totals and per-game averages from the official box scores, and his share of his team's "
+        "GLG": "This tournament: totals and per-game averages from the official box scores, and his share of his team's "
                       "touches (the strongest single-game usage signal).",
-        "Pro (PLL / NLL)": "PLL field 2024-26 per game (plus career), PLL touch / shot share of his club, NLL regular season "
+        "Pro": "PLL field 2024-26 per game (plus career), PLL touch / shot share of his club, NLL regular season "
                            "2023-24 on.",
-        "Sixes history": "Championship Series (PLL sixes) and past international sixes: per game and share of team goals.",
+        "Sixes": "Championship Series (PLL sixes) and past international sixes: per game and share of team goals.",
     }
     left = st.container()
     with left:
-        view = st.segmented_control("Show", list(VIEWS), default="Model projection", key=f"dc_view_{team}",
+        view = st.segmented_control("Show", list(VIEWS), default="Model", key=f"dc_view_{team}",
                                     help="Switch the stats beside the editable columns; edits are kept when you switch.") \
-            or "Model projection"
+            or "Model"
         st.caption(VIEW_HELP[view] + " Edit **Spot** to move a player, tick **OUT** to rule him out of every game, or type a "
                    "**Usage** override (share of team usage, e.g. 7%), then Save. Spot 11 sits by default (12-player game "
                    "rosters include two goalies).")
@@ -310,49 +311,49 @@ with tab_dc:
                 "OUT": st.column_config.CheckboxColumn("OUT ✏️", width="small", help="Rule out for every game; his share goes to teammates"),
                 "Usage override": st.column_config.NumberColumn("Usage ✏️", format="percent", min_value=0.0, max_value=0.35, step=0.005,
                                                                 help="Optional: his share of team usage, e.g. 0.07 = 7%. Blank = model."),
-                "Goal share": st.column_config.ProgressColumn("Goal share", format="percent", min_value=0.0, max_value=0.2,
+                "Goal %": st.column_config.ProgressColumn("Proj. goal %", format="percent", min_value=0.0, max_value=0.2,
                                                               help="Share of his team's goals in the next game (sits = 0%), after overrides"),
-                "vs model": st.column_config.NumberColumn("Δ vs model", format="%+.1f pp",
+                "Δ goal %": st.column_config.NumberColumn("Δ goal %", format="%+.1f pp",
                                                           help="Goal share minus the model with no overrides (percentage points)"),
-                "Touch share": st.column_config.ProgressColumn("Touch share", format="percent", min_value=0.0, max_value=0.2,
-                                                               help="Model expected share of his team's touches (usage)"),
-                "Prior from": st.column_config.TextColumn(help="Which records the rating is built from"),
-                "Assist share": st.column_config.NumberColumn(format="percent", help="Share of his team's assists in the next game (sits = 0%)"),
+                "Touch %": st.column_config.ProgressColumn("Proj. touch %", format="percent", min_value=0.0, max_value=0.2,
+                                                               help="Share of his team's touches in the next game (sits = 0%; dressed players add to 100%)"),
+                "Based on": st.column_config.TextColumn(help="Which records the rating is built from"),
+                "Assist %": st.column_config.NumberColumn("Proj. assist %", format="percent", help="Share of his team's assists in the next game (sits = 0%)"),
                 "Model spot": st.column_config.NumberColumn(format="%d", help="Spot in the model's own order (no overrides)"),
-                "Rating G": st.column_config.NumberColumn(format="%.2f", help="Model goals per game vs an average sixes opponent, before team context"),
-                "Rating A": st.column_config.NumberColumn(format="%.2f", help="Model assists per game vs an average sixes opponent"),
-                "GLG GP": st.column_config.NumberColumn(format="%d"),
-                "GLG G": st.column_config.NumberColumn(format="%d"),
-                "GLG A": st.column_config.NumberColumn(format="%d"),
-                "GLG G/g": st.column_config.NumberColumn(format="%.2f"),
-                "GLG A/g": st.column_config.NumberColumn(format="%.2f"),
-                "GLG P/g": st.column_config.NumberColumn(format="%.2f"),
-                "GLG shots/g": st.column_config.NumberColumn(format="%.2f"),
-                "GLG touches/g": st.column_config.NumberColumn(format="%.2f"),
-                "GLG touch share": st.column_config.NumberColumn(format="percent", help="Share of his team's touches in GLG games (split-half r .88 in the CS)"),
-                "PLL GP 24-26": st.column_config.NumberColumn(format="%d"),
-                "PLL G/g": st.column_config.NumberColumn(format="%.2f"),
-                "PLL A/g": st.column_config.NumberColumn(format="%.2f"),
-                "PLL shots/g": st.column_config.NumberColumn(format="%.2f"),
-                "PLL shot %": st.column_config.NumberColumn(format="percent"),
-                "PLL touch share": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's touches 2024-26"),
-                "PLL shot share": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's shots 2024-26"),
-                "PLL career GP": st.column_config.NumberColumn(format="%d"),
-                "PLL career P/g": st.column_config.NumberColumn(format="%.2f"),
+                "G rating": st.column_config.NumberColumn(format="%.2f", help="Model goals per game vs an average sixes opponent, before team context"),
+                "A rating": st.column_config.NumberColumn(format="%.2f", help="Model assists per game vs an average sixes opponent"),
+                "GP": st.column_config.NumberColumn(format="%d"),
+                "G": st.column_config.NumberColumn(format="%d"),
+                "A": st.column_config.NumberColumn(format="%d"),
+                "G/gm": st.column_config.NumberColumn(format="%.2f"),
+                "A/gm": st.column_config.NumberColumn(format="%.2f"),
+                "P/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Shots/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Touches/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Touch % (GLG)": st.column_config.NumberColumn("GLG touch %", format="percent", help="Share of his team's touches in the GLG games he played (actual)"),
+                "PLL GP": st.column_config.NumberColumn(format="%d"),
+                "PLL G/gm": st.column_config.NumberColumn(format="%.2f"),
+                "PLL A/gm": st.column_config.NumberColumn(format="%.2f"),
+                "PLL shots/gm": st.column_config.NumberColumn(format="%.2f"),
+                "PLL sh%": st.column_config.NumberColumn(format="percent", help="PLL shooting % (goals / shots) 2024-26"),
+                "PLL touch %": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's touches 2024-26"),
+                "PLL shot %": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's shots 2024-26"),
+                "Career GP": st.column_config.NumberColumn(format="%d"),
+                "Career P/gm": st.column_config.NumberColumn(format="%.2f"),
                 "NLL GP": st.column_config.NumberColumn(format="%d", help="Regular season 2023-24 on"),
-                "NLL G/g": st.column_config.NumberColumn(format="%.2f"),
-                "NLL A/g": st.column_config.NumberColumn(format="%.2f"),
-                "NLL P/g": st.column_config.NumberColumn(format="%.2f"),
+                "NLL G/gm": st.column_config.NumberColumn(format="%.2f"),
+                "NLL A/gm": st.column_config.NumberColumn(format="%.2f"),
+                "NLL P/gm": st.column_config.NumberColumn(format="%.2f"),
                 "CS GP": st.column_config.NumberColumn(format="%d", help="PLL Championship Series (sixes) games"),
-                "CS G/g": st.column_config.NumberColumn(format="%.2f"),
-                "CS A/g": st.column_config.NumberColumn(format="%.2f"),
-                "CS goal share": st.column_config.NumberColumn(format="percent"),
-                "CS touches/g": st.column_config.NumberColumn(format="%.2f"),
+                "CS G/gm": st.column_config.NumberColumn(format="%.2f"),
+                "CS A/gm": st.column_config.NumberColumn(format="%.2f"),
+                "CS goal %": st.column_config.NumberColumn(format="percent"),
+                "CS touches/gm": st.column_config.NumberColumn(format="%.2f"),
                 "Intl GP": st.column_config.NumberColumn(format="%d", help="Past international sixes games"),
-                "Intl G/g": st.column_config.NumberColumn(format="%.2f"),
-                "Intl A/g": st.column_config.NumberColumn(format="%.2f"),
-                "Intl shots/g": st.column_config.NumberColumn(format="%.2f"),
-                "Intl goal share": st.column_config.NumberColumn(format="percent"),})
+                "Intl G/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Intl A/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Intl shots/gm": st.column_config.NumberColumn(format="%.2f"),
+                "Intl goal %": st.column_config.NumberColumn(format="percent"),})
 
         # ---- what would change
         old_spot = dict(zip(tbl.player_uid, tbl.Spot))
@@ -437,15 +438,17 @@ with tab_dc:
     with right2:
         u_ = field[field.active].sort_values("depth_rank")
         fig2 = go.Figure()
-        fig2.add_bar(x=u_.depth_rank.astype(int), y=u_.usage_hat, marker_color=C.COLOR[team], opacity=.85, name="Expected usage",
-                     customdata=u_.player, hovertemplate="%{customdata}<br>usage %{y:.1%}<extra></extra>")
+        fig2.add_bar(x=u_.depth_rank.astype(int), y=u_.game_u.fillna(0), name="Projected touch share",
+                     marker_color=[C.COLOR[team] if x else C.muted() for x in u_.dressed_default], opacity=.85,
+                     customdata=u_.player, hovertemplate="%{customdata}<br>touch share %{y:.1%}<extra></extra>")
         fig2.add_scatter(x=u_.depth_rank.astype(int), y=u_.club_touch_share, mode="markers", name="Club touch share",
                          marker=dict(size=10, color=C.ink()), customdata=u_.player,
                          hovertemplate="%{customdata}<br>club touch %{y:.1%}<extra></extra>")
-        C.fig_layout(fig2, 90 + 34 * len(f), "Expected usage vs club touch share, by spot", legend_below=True,
+        C.fig_layout(fig2, 90 + 34 * len(f), "Projected touch share vs PLL club touch share, by spot", legend_below=True,
                      yaxis_tickformat=".0%", xaxis_dtick=1, xaxis_title="Spot", showlegend=True)
         st.plotly_chart(fig2, width="stretch")
-        st.caption("Usage is the model's expected share of team possessions; club touch share is from the PLL (blank for non-pros).")
+        st.caption("Projected touch share = his share of the team's touches in the next game (players who sit get 0; the "
+                   "dressed players add up to 100%). Dots = PLL club touch share (blank for non-pros).")
 
 # ------------------------------------------------------------------ overrides in effect
 with tab_ov:
