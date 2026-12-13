@@ -81,8 +81,20 @@ def careers(uids, mtime):
 mtime = WH.stat().st_mtime
 D = P.merge(club_usage(mtime), on="player_uid", how="left")
 D["nat_share"] = D.nat_g / D.nat_tg
-D = D.merge(P0[["player_uid", "share_g", "share_a", "depth_rank"]].rename(
-    columns={"share_g": "base_g", "share_a": "base_a", "depth_rank": "base_rank"}), on="player_uid", how="left")
+
+
+def _game_share(df, col):
+    """Share of the team's goals / assists in a game: players who sit (or are OUT) get 0 and the dressed field
+    players' shares are re-scaled to 100%, exactly as engine.allocate does in the simulation."""
+    on = (df.pos != "G") & df.active & df.dressed_default
+    tot = df[col].where(on, 0.0).groupby(df.nation).transform("sum")
+    return (df[col].where(on, 0.0) / tot.where(tot > 0, 1)).where(df.pos != "G")
+
+
+P0 = P0.assign(game_g=_game_share(P0, "share_g"), game_a=_game_share(P0, "share_a"))
+D["game_g"], D["game_a"] = _game_share(D, "share_g"), _game_share(D, "share_a")
+D = D.merge(P0[["player_uid", "game_g", "game_a", "depth_rank"]].rename(
+    columns={"game_g": "base_g", "game_a": "base_a", "depth_rank": "base_rank"}), on="player_uid", how="left")
 
 
 # ------------------------------------------------------------------ team header
@@ -194,9 +206,9 @@ with tab_dc:
                   + np.where(field.get("glg_sat_last", pd.Series(False, index=field.index)).fillna(False).astype(bool), " 🪑", ""),
         "OUT": ~field.active,
         "Usage override": pd.to_numeric(pd.Series([ov.get("usage", {}).get(u) for u in field.player_uid]), errors="coerce").astype(float),
-        "Goal share": field.share_g,
-        "vs model": (field.share_g - field.base_g) * 100,
-        "Assist share": field.share_a,
+        "Goal share": field.game_g.fillna(0.0),
+        "vs model": (field.game_g.fillna(0.0) - field.base_g.fillna(0.0)) * 100,
+        "Assist share": field.game_a.fillna(0.0),
         "Model spot": field.base_rank,
         "Exp. usage": field.usage_hat,
         "Club touch": field.club_touch_share,
@@ -316,17 +328,18 @@ with tab_dc:
         col = [C.COLOR[team] if x else C.muted() for x in f.dressed_default]
         lbl = [f"{int(r.depth_rank)}. {r.player}" for r in f.itertuples()]
         fig = go.Figure()
-        fig.add_bar(y=lbl, x=f.share_g, orientation="h", marker_color=col, name="Goal share",
-                    text=[f"{x:.1%}" for x in f.share_g], textposition="inside", insidetextanchor="end", textfont=dict(color="white"),
+        fig.add_bar(y=lbl, x=f.game_g, orientation="h", marker_color=col, name="Goal share",
+                    text=[f"{x:.1%}" if x > 0 else "sits" for x in f.game_g], textposition="inside", insidetextanchor="end", textfont=dict(color="white"),
                     hovertemplate="%{y}<br>goal share %{x:.1%}<extra></extra>")
         fig.add_scatter(y=lbl, x=f.base_g, mode="markers", name="Model (no overrides)",
                         marker=dict(symbol="line-ns-open", size=18, color="#F59E0B", line=dict(width=3, color="#F59E0B")),
                         hovertemplate="model %{x:.1%}<extra></extra>")
         C.fig_layout(fig, 90 + 34 * len(f), "Projected goal share by spot", legend_below=True, xaxis_tickformat=".0%",
                      showlegend=True)
-        fig.update_xaxes(range=[0, max(f.share_g.max(), f.base_g.max()) * 1.12])
+        fig.update_xaxes(range=[0, max(f.game_g.max(), f.base_g.max()) * 1.12])
         st.plotly_chart(fig, width="stretch")
-        st.caption("Coloured = dresses by default · grey = sits · orange tick = the model with no overrides.")
+        st.caption("Share of the team's goals in a game. Coloured = dresses · grey = sits (no projection: his share goes to the "
+                   "players who dress) · orange tick = the model with no overrides.")
     with right2:
         u_ = field[field.active].sort_values("depth_rank")
         fig2 = go.Figure()
@@ -369,7 +382,8 @@ with tab_ov:
             save(new, f"Removed {len(pick)} override(s)")
 
     st.markdown("##### What the overrides change")
-    eff = d[d.pos != "G"].assign(dg=lambda x: (x.share_g - x.base_g) * 100, da=lambda x: (x.share_a - x.base_a) * 100)
+    eff = d[d.pos != "G"].assign(dg=lambda x: (x.game_g.fillna(0) - x.base_g.fillna(0)) * 100,
+                                 da=lambda x: (x.game_a.fillna(0) - x.base_a.fillna(0)) * 100)
     eff = eff[(eff.dg.abs() > 0.05) | (eff.da.abs() > 0.05) | ~eff.active]
     if eff.empty:
         st.caption("No player's projected share differs from the model.")
@@ -381,7 +395,7 @@ with tab_ov:
         C.fig_layout(fig, 80 + 30 * len(e), "Goal share vs the model with no overrides (percentage points)",
                      xaxis_ticksuffix=" pp")
         st.plotly_chart(fig, width="stretch")
-        st.dataframe(pd.DataFrame({"Player": e.player, "Model goal share": e.base_g, "Now": e.share_g, "Δ goals (pp)": e.dg,
+        st.dataframe(pd.DataFrame({"Player": e.player, "Model goal share": e.base_g, "Now": e.game_g.fillna(0), "Δ goals (pp)": e.dg,
                                    "Model assist share": e.base_a, "Now ": e.share_a, "Δ assists (pp)": e.da}),
                      hide_index=True, width="stretch",
                      column_config={c_: st.column_config.NumberColumn(format="percent") for c_ in
@@ -451,8 +465,8 @@ with tab_car:
         status_ = "OUT" if not r.active else ("Goalie" if r.pos == "G" else ("Dresses" if r.dressed_default else "Sits"))
         k = st.columns(5)
         k[0].metric("GLG spot", "–" if pd.isna(r.depth_rank) else f"{int(r.depth_rank)} · {status_}")
-        k[1].metric("Projected goal share", f"{r.share_g:.1%}" if r.pos != "G" else "–",
-                    None if r.pos == "G" or pd.isna(r.base_g) else f"{(r.share_g - r.base_g) * 100:+.1f} pp vs model",
+        k[1].metric("Projected goal share", ("–" if r.pos == "G" else f"{r.game_g:.1%}" if r.game_g > 0 else "Sits · 0%"),
+                    None if r.pos == "G" or pd.isna(r.base_g) else f"{(r.game_g - r.base_g) * 100:+.1f} pp vs model",
                     delta_color="normal" if r.pos != "G" else "off")
         k[2].metric("PLL field", f"{int(s_.pll_gp)} GP", f"{s_.pll_ppg:.2f} P/G" if s_.pll_gp else None, delta_color="off")
         k[3].metric("Sixes (CS + intl)", f"{int(s_.cs_gp + s_.intl_gp)} GP",

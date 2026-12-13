@@ -138,6 +138,21 @@ def apply(src_dir="glg_live"):
                 cur.loc[g, ["date", "home", "away", "home_goals", "away_goals"]] = [r.date, r.home_n, r.away_n,
                                                                                     int(r.home_goals), int(r.away_goals)]
                 finals.add(g)
+        # Championship from the semifinal winners as soon as both semis are final (the PLL page leaves the final blank
+        # until it publishes it; its home/away then wins above, because only TBD rows are filled here).
+        stage = sch.set_index("game_number").stage.astype(str).str.lower()
+        semis = [g for g in stage.index if "semi" in stage[g]]
+        fin_g = [g for g in stage.index if "final" in stage[g] and "semi" not in stage[g]]
+        if len(semis) == 2 and fin_g and fin_g[0] in cur.index and str(cur.loc[fin_g[0], "home"]) in ("TBD", "nan"):
+            win = []
+            for g in sorted(semis):
+                r_ = cur.loc[g] if g in cur.index else None
+                if r_ is None or pd.isna(r_.home_goals) or pd.isna(r_.away_goals) or r_.home_goals == r_.away_goals:
+                    break
+                win.append(r_.home if r_.home_goals > r_.away_goals else r_.away)
+            if len(win) == 2:
+                cur.loc[fin_g[0], ["home", "away"]] = win
+                out["matchups_filled"].append(int(fin_g[0]))
         out["finals_applied"] = sorted(finals)
         S.write_csv("glg_results.csv", cur.reset_index())
     if len(box) and finals:
