@@ -244,6 +244,8 @@ with tab_dc:
                   + np.where(field.get("glg_sat_last", pd.Series(False, index=field.index)).fillna(False).astype(bool), " 🪑", ""),
         "OUT": ~field.active,
         "Usage override": pd.to_numeric(pd.Series([ov.get("usage", {}).get(u) for u in field.player_uid]), errors="coerce").astype(float),
+        "Model usage": field.usage_hat,
+        "Model usage (no overrides)": field.player_uid.map(P0.set_index("player_uid").usage_hat),
         # model projection
         "Touch %": field.game_u.fillna(0.0),
         "Goal %": field.game_g.fillna(0.0),
@@ -270,8 +272,8 @@ with tab_dc:
         "Intl shots/gm": field.get("intl_sh"), "Intl goal %": field.get("intl_gshare"),
     })
     VIEWS = {
-        "Model": ["Touch %", "Goal %", "Assist %", "Δ goal %", "Model spot", "G rating", "A rating",
-                             "Based on"],
+        "Model": ["Touch %", "Goal %", "Assist %", "Δ goal %", "Model usage (no overrides)", "Model spot", "G rating",
+                  "A rating", "Based on"],
         "GLG": ["GP", "G", "A", "G/gm", "A/gm", "P/gm", "Shots/gm", "Touches/gm",
                        "Touch % (GLG)", "Goal %"],
         "Pro": ["PLL GP", "PLL G/gm", "PLL A/gm", "PLL shots/gm", "PLL sh%", "PLL touch %",
@@ -300,7 +302,8 @@ with tab_dc:
         ed = st.data_editor(
             tbl, hide_index=True, width="stretch", height=min(42 + 35 * len(tbl), 520), key=key,
             disabled=[c for c in tbl.columns if c not in ("Spot", "OUT", "Usage override")],
-            column_order=["Spot", "Player", "Pos", "Status", "OUT", "Usage override"] + VIEWS[view],
+            column_order=["Spot", "Player", "Pos", "Status", "OUT", "Model usage", "Usage override"]
+                         + [c for c in VIEWS[view] if c != "Model usage"],
             column_config={
                 "player_uid": None,
                 "Spot": st.column_config.NumberColumn("Spot ✏️", min_value=1, max_value=max(n_act, 1), step=1, format="%d", width="small",
@@ -309,8 +312,14 @@ with tab_dc:
                 "Pos": st.column_config.TextColumn(width="small", help="Position from his pro/sixes record (sixes has no fixed positions)"),
                 "Status": st.column_config.TextColumn(width="small", help="Dresses / Sits by default (depth chart) or OUT"),
                 "OUT": st.column_config.CheckboxColumn("OUT ✏️", width="small", help="Rule out for every game; his share goes to teammates"),
+                "Model usage": st.column_config.NumberColumn(
+                    "Model usage", format="percent",
+                    help="The model's expected share of team usage for this player: the number a Usage override replaces "
+                         "(shares over the whole roster, so it is shown even for a player who sits)"),
+                "Model usage (no overrides)": st.column_config.NumberColumn(
+                    "Base usage", format="percent", help="Model usage with none of your overrides"),
                 "Usage override": st.column_config.NumberColumn("Usage ✏️", format="percent", min_value=0.0, max_value=0.35, step=0.005,
-                                                                help="Optional: his share of team usage, e.g. 0.07 = 7%. Blank = model."),
+                                                                help="Optional: his share of team usage (same scale as Model usage), e.g. 0.07 = 7%. Blank = model."),
                 "Goal %": st.column_config.ProgressColumn("Proj. goal %", format="percent", min_value=0.0, max_value=0.2,
                                                               help="Share of his team's goals in the next game (sits = 0%), after overrides"),
                 "Δ goal %": st.column_config.NumberColumn("Δ goal %", format="%+.1f pp",
