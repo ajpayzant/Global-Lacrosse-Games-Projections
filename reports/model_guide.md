@@ -88,7 +88,7 @@ All player ratings are **goals (and assists) per game at Championship Series sca
 - **Goalies** are treated as league average.
 
 ## 4. Environment, simulation and players
-- **Scoring environment:** expected goals per team, prior 16.0. Championship Series ≈ 18.9 (with a 2-point arc); elite international games ≈ 14–16. It updates with completed GLG games at a prior weight of 6 team-games. Its uncertainty (±10% log-sd) narrows as games are played.
+- **Scoring environment:** expected goals per team, prior 16.0. Championship Series ≈ 18.9 (with a 2-point arc); elite international games ≈ 14–16. It updates with completed GLG games at a prior weight of 1 team-game, so GLG scoring dominates once games are played (a walk-forward test on GLG games 3-6 picked 1 over 6: closer game totals and player goal / big-game probabilities; giving GLG results more weight in the team ratings made margins worse, so that weight stays 1.5). Its uncertainty (±10% log-sd) narrows as games are played.
 - **Game simulation:** 20,000 runs per game; 40,000 for the tournament.
   - Expected goals = environment × exp(attack − opponent defence). Each run draws the environment and both team strengths (±10% log-sd).
   - A shared pace factor plus under-dispersed team counts are calibrated to the CS: margin sd 5.0, total sd 5.9, score correlation +0.16.
@@ -98,7 +98,7 @@ All player ratings are **goals (and assists) per game at Championship Series sca
   - 0.31 for pros without (rating 0.19 combined with national role 0.25);
   - 0.35 for non-pros;
   - all scaled 0.7–1.4× by data volume.
-- **Props:** simulated team goals are split by goal share. Assists = 0.43 per goal (the PLL stat-crew rate), split by assist share. Points = goals + assists (no 2-pointers). Poisson-type tails were calibrated in the CS backtest.
+- **Props:** simulated team goals are split by goal share. Assists per goal = the historical 0.43 (PLL stat-crew rate, CS and international) blended with the GLG games so far at a weight of 10 team-games (0.49 after six GLG games, where the rate ran 0.51), split by assist share. Points = goals + assists (no 2-pointers). Poisson-type tails were calibrated in the CS backtest.
 - **Tournament:** remaining pool games, then seeding 1v4 / 2v3 on pool wins → goal difference → goals for. Completed games, and semifinal or final matchups entered on Results & Grading, are fixed at their real values. **The seeding rule is assumed; it hasn't been published.** Then semis and the final; there is no third-place game.
 
 ## 5. Depth chart and usage override

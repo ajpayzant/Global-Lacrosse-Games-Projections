@@ -319,8 +319,9 @@ def prematch_record(game_number):
 
 def prematch_game(rec):
     """(sim, P, T) rebuilt from a frozen record's exact inputs (same seed -> the same simulation)."""
-    sim = _game(rec["sk"], rec["rk"], rec["bk"], rec["home"], rec["away"], rec["game_number"])
-    P_, T_, *_ = _model(rec["sk"], rec["rk"], rec["bk"])
+    sk = PM.frozen_settings(rec["sk"])      # pins the engine values the record was made with
+    sim = _game(sk, rec["rk"], rec["bk"], rec["home"], rec["away"], rec["game_number"])
+    P_, T_, *_ = _model(sk, rec["rk"], rec["bk"])
     return sim, P_, T_
 
 

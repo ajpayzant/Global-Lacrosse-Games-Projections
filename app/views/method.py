@@ -13,7 +13,8 @@ with t1:
     st.markdown((C.ROOT / "reports" / "model_guide.md").read_text(encoding="utf-8"))
     st.caption(f"Live values: anchor a = {meta['a_scale']:.3f} ({', '.join(meta['anchors'])} Pan-Am lineups) · GLM trained on "
                f"{meta['glm_rows']} CS player-games · NLL bridge n = {meta['nll_bridge_n']} · CS team goals {meta['cs_team_goals']:.2f}, "
-               f"assists/goal {meta['cs_assists_per_goal']:.3f} · environment now {env[0]:.2f} goals/team (±{env[1]:.0%}).")
+               f"CS assists/goal {meta['cs_assists_per_goal']:.3f} · assists/goal used now {meta.get('assists_per_goal', 0.43):.3f} (history blended "
+               f"with GLG games) · environment now {env[0]:.2f} goals/team (±{env[1]:.0%}).")
     t = T[["glg_talent", "hist_talent", "mean_continuity", "worlds2023_continuity", "eff_results_games", "credibility", "usage_beta",
            "att", "def", "strength"]].rename(columns={
         "glg_talent": "GLG roster talent", "hist_talent": "Talent of lineups in results", "mean_continuity": "2025-26 intl continuity",

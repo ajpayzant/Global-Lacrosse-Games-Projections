@@ -38,7 +38,10 @@ DEPTH_CURVE = [0.182, 0.150, 0.134, 0.118, 0.103, 0.088, 0.078, 0.062, 0.042, 0.
 @dataclass
 class Settings:
     env_goals_prior: float = 16.0      # expected goals per team per GLG game before any GLG data
-    env_prior_games: float = 6.0       # strength of that prior in team-games
+    env_prior_games: float = 1.0       # strength of that prior in team-games. Was 6; GLG walk-forward (games 3-6 from the
+                                       # games before each) scored best at 1: game totals, player goal log-loss and the 4+ G /
+                                       # 7+ pts counts all closer (~/glg_weight_bt.py). Results / player-rate weights: more GLG
+                                       # weight was worse or neutral there, so they stay.
     env_sd: float = 0.10               # log-sd of environment uncertainty (pre-tournament)
     strength_sd: float = 0.10          # log-sd of team strength uncertainty
     talent_elasticity: float = 0.85    # log team goals per log team talent (attack)
@@ -74,7 +77,10 @@ class Settings:
     k_nll: float = 8.0                 # pseudo-games weight of the NLL-derived 10v10 estimate
     worlds_weight: float = 1.0         # weight of 2023 World Championship games (only full-strength, cross-continent evidence)
     results_hl_days: float = 365.0
-    assists_per_goal: float = 0.43
+    glg_result_weight: float = 1.5     # weight of a GLG game in the team results fit vs an older international game
+    assists_per_goal: float = 0.43     # historical sixes rate (CS + intl); blended with GLG games so far, see apg_prior_games
+    apg_prior_games: float = 10.0      # weight of the 0.43 history in team-games when blending in the GLG assist rate (0 = off)
+                                       # (walk-forward: points log-loss and 5+/7+ pts counts best at the strongest blend tested)
     phi_inner: float = 0.67            # inner team-count dispersion (with pace sd -> phi~0.8, rho~0.16)
     pace_sd: float = 0.082
     n_sims: int = 20000
@@ -225,7 +231,8 @@ def results_games(con, st: Settings, glg_results: pd.DataFrame | None = None) ->
                      w=st.worlds_weight, env="worlds2023")
     parts = [g, w23[g.columns]]
     if glg_results is not None and len(glg_results):
-        x = glg_results.assign(game_key="GLG:" + glg_results.game_number.astype(str), competition="GLG 2026", w=1.5, env="sixes")
+        x = glg_results.assign(game_key="GLG:" + glg_results.game_number.astype(str), competition="GLG 2026", w=st.glg_result_weight,
+                               env="sixes")
         parts.append(x[g.columns])
     G = pd.concat(parts, ignore_index=True)
     G["date"] = pd.to_datetime(G.date)
@@ -634,11 +641,27 @@ def environment(st: Settings, glg_results=None):
     return mean, sd
 
 
+def assists_rate(st: Settings, glg_results=None, glg_player_games=None) -> float:
+    """Assists per goal for the simulation: the historical rate blended with the GLG games played so far."""
+    if (st.apg_prior_games <= 0 or glg_results is None or not len(glg_results) or glg_player_games is None
+            or not len(glg_player_games)):
+        return st.assists_per_goal                       # apg_prior_games 0 = no GLG blend (pre-2026-12-13 behaviour)
+    done = glg_results.dropna(subset=["home_goals", "away_goals"])
+    games = set(done.game_number.astype(int))
+    a = glg_player_games[glg_player_games.game_number.astype(int).isin(games)].a.sum()
+    tg = done.home_goals.sum() + done.away_goals.sum()
+    k = st.apg_prior_games * st.env_goals_prior
+    return float((st.assists_per_goal * k + a) / (k + tg)) if tg > 0 else st.assists_per_goal
+
+
 def run(st: Settings | None = None, glg_results=None, glg_player_games=None):
     st = st or Settings()
     con = duckdb.connect(str(WH), read_only=True)
     P, T, meta, R = build_model(con, st, glg_results, glg_player_games)
     con.close()
+    apg = assists_rate(st, glg_results, glg_player_games)
+    P["apg"] = apg                       # travels with the player table into every simulation
+    meta["assists_per_goal"] = apg
     return P, T, environment(st, glg_results), meta
 
 
@@ -708,7 +731,8 @@ def allocate(team_goals, P, nation, st, rng, mult=None, game_number=None):
     pg = Q.share_g.values * M
     pa = Q.share_a.values * M
     pg, pa = pg / pg.sum(1, keepdims=True), pa / pa.sum(1, keepdims=True)
-    n_ast = rng.binomial(team_goals, st.assists_per_goal)
+    apg = float(P.apg.iloc[0]) if "apg" in P and len(P) else st.assists_per_goal
+    n_ast = rng.binomial(team_goals, apg)
     goals = rng.multinomial(team_goals.astype(np.int64), pg).astype(np.int16)
     asts = rng.multinomial(n_ast.astype(np.int64), pa).astype(np.int16)
     return Q.player_uid.values, goals, asts

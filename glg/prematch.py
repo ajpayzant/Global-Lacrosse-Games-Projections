@@ -38,7 +38,19 @@ ET = ZoneInfo("America/New_York")
 SCHED = ROOT / "data" / "glg" / "glg_mens_schedule.csv"
 WINDOW_H = 8          # start refreshing a game's freeze this many hours before kick-off
 # the app's sidebar defaults (app/common.py sidebar) - the canonical projection
-DEFAULTS = dict(env_goals_prior=16.0, strength_sd=0.10, k_results=4.0, worlds_weight=1.0, k_update=12.0, n_sims=20000)
+DEFAULTS = dict(env_goals_prior=16.0, strength_sd=0.10, k_results=4.0, worlds_weight=1.0, k_update=12.0, n_sims=20000,
+                env_prior_games=1.0, apg_prior_games=10.0, glg_result_weight=1.5)
+# Records frozen before 2026-12-13 stored only the keys above them, and were made with these engine values. Rebuilding
+# them with today's defaults would silently change a completed game's pre-match projection, so they are pinned.
+LEGACY = dict(env_prior_games=6.0, apg_prior_games=0.0, glg_result_weight=1.5)
+
+
+def frozen_settings(sk: str) -> str:
+    """A frozen record's settings JSON with the pre-2026-12-13 engine values filled in for keys it predates."""
+    d = json.loads(sk)
+    for k, v in LEGACY.items():
+        d.setdefault(k, v)
+    return json.dumps(d, sort_keys=True)
 
 
 def canonical_settings(overrides: dict) -> dict:
