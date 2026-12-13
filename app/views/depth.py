@@ -52,6 +52,32 @@ def club_usage(mtime):
 
 
 @st.cache_data(show_spinner=False)
+def rate_stats(mtime):
+    """Per-player rates for the depth chart views: PLL field (2024-26 and career), NLL regular season (2023-24 on),
+    Championship Series and international sixes (per game and share of team goals)."""
+    con = duckdb.connect(str(WH), read_only=True)
+    pll = con.execute("""select 'PLL:'||player_id player_uid,
+                                count(*) filter (where season >= 2024) pll_gp24,
+                                sum(goals) filter (where season >= 2024) * 1.0 / nullif(count(*) filter (where season >= 2024), 0) pll_g24,
+                                sum(assists) filter (where season >= 2024) * 1.0 / nullif(count(*) filter (where season >= 2024), 0) pll_a24,
+                                sum(shots) filter (where season >= 2024) * 1.0 / nullif(count(*) filter (where season >= 2024), 0) pll_sh24,
+                                sum(goals) filter (where season >= 2024) * 1.0 / nullif(sum(shots) filter (where season >= 2024), 0) pll_shpct24,
+                                count(*) pll_gp, sum(points) * 1.0 / count(*) pll_ppg
+                         from fact.pll10_player_game group by 1""").df()
+    nll = con.execute("""select player_uid, sum(games_played) nll_gp23, sum(goals) * 1.0 / nullif(sum(games_played), 0) nll_g23,
+                                sum(assists) * 1.0 / nullif(sum(games_played), 0) nll_a23, sum(points) * 1.0 / nullif(sum(games_played), 0) nll_ppg23
+                         from fact.nll_player_season where is_playoffs = 0 and season >= '2023-24' group by 1""").df()
+    six = con.execute("""select p.player_uid, p.source, count(*) gp, sum(p.goals) * 1.0 / count(*) g, sum(p.assists) * 1.0 / count(*) a,
+                                sum(p.shots) * 1.0 / count(*) sh, sum(p.goals) * 1.0 / nullif(sum(t.goals), 0) gshare,
+                                sum(p.touches) * 1.0 / nullif(count(*) filter (where p.touches is not null), 0) tch
+                         from fact.sixes_player_game p join fact.sixes_team_game t using (game_key, team) group by 1, 2""").df()
+    con.close()
+    six = six.pivot(index="player_uid", columns="source")
+    six.columns = [f"{src}_{c}" for c, src in six.columns]
+    return pll.merge(nll, on="player_uid", how="outer").merge(six.reset_index(), on="player_uid", how="outer")
+
+
+@st.cache_data(show_spinner=False)
 def careers(uids, mtime):
     """Career tables for the given players: PLL field by season, sixes games (CS + international), NLL seasons, bio."""
     con = duckdb.connect(str(WH), read_only=True)
@@ -81,6 +107,15 @@ def careers(uids, mtime):
 mtime = WH.stat().st_mtime
 D = P.merge(club_usage(mtime), on="player_uid", how="left")
 D["nat_share"] = D.nat_g / D.nat_tg
+D = D.merge(rate_stats(mtime), on="player_uid", how="left")
+_box = C.S.read_csv(C.PBOX_NAME) if hasattr(C, "S") else None
+if _box is not None and len(_box):
+    _bx = _box.groupby("player_uid").agg(glg_sh=("shots", "sum"), glg_tch=("touches", "sum"), glg_n=("game_number", "nunique"))
+    D = D.merge(_bx, on="player_uid", how="left")
+    for c_ in ("glg_sh", "glg_tch"):
+        D[c_ + "_pg"] = D[c_] / D.glg_n
+else:
+    D["glg_sh_pg"] = D["glg_tch_pg"] = np.nan
 
 
 def _game_share(df, col):
@@ -198,6 +233,8 @@ tab_dc, tab_ov, tab_car, tab_how = st.tabs(["📋 Depth chart", f"🎛️ Overri
 with tab_dc:
     field = pd.concat([active_f, out_f.assign(depth_rank=np.nan)], ignore_index=True)
     n_act = len(active_f)
+    gp_ = field.glg_games.fillna(0) if "glg_games" in field else pd.Series(0, index=field.index)
+    per = lambda c: (field[c] / gp_.where(gp_ > 0)) if c in field else np.nan
     tbl = pd.DataFrame({
         "player_uid": field.player_uid,
         "Spot": field.depth_rank,
@@ -206,33 +243,63 @@ with tab_dc:
                   + np.where(field.get("glg_sat_last", pd.Series(False, index=field.index)).fillna(False).astype(bool), " 🪑", ""),
         "OUT": ~field.active,
         "Usage override": pd.to_numeric(pd.Series([ov.get("usage", {}).get(u) for u in field.player_uid]), errors="coerce").astype(float),
+        # model projection
+        "Touch share": field.usage_hat,
         "Goal share": field.game_g.fillna(0.0),
-        "vs model": (field.game_g.fillna(0.0) - field.base_g.fillna(0.0)) * 100,
         "Assist share": field.game_a.fillna(0.0),
+        "vs model": (field.game_g.fillna(0.0) - field.base_g.fillna(0.0)) * 100,
         "Model spot": field.base_rank,
-        "Exp. usage": field.usage_hat,
-        "Club touch": field.club_touch_share,
-        "Club shots": field.shot_share,
-        "GLG GP": field.glg_games if "glg_games" in field else np.nan,
-        "GLG touch": field.glg_touch_sh if "glg_touch_sh" in field else np.nan,
-        "GLG G": field.glg_g if "glg_g" in field else np.nan,
-        "GLG A": field.glg_a if "glg_a" in field else np.nan,
-        "Nat. sixes GP": field.nat_gp,
-        "Nat. goal share": field.nat_share,
-        "CS GP": field.cs_games,
+        "Rating G": field.talent_g, "Rating A": field.talent_a,
+        "Prior from": field.prior_kind,
+        # GLG so far
+        "GLG GP": gp_,
+        "GLG G": field.get("glg_g"), "GLG A": field.get("glg_a"),
+        "GLG G/g": per("glg_g"), "GLG A/g": per("glg_a"), "GLG P/g": (per("glg_g") + per("glg_a")),
+        "GLG shots/g": field.get("glg_sh_pg"), "GLG touches/g": field.get("glg_tch_pg"),
+        "GLG touch share": field.get("glg_touch_sh"),
+        # pro
+        "PLL GP 24-26": field.pll_gp24, "PLL G/g": field.pll_g24, "PLL A/g": field.pll_a24, "PLL shots/g": field.pll_sh24,
+        "PLL shot %": field.pll_shpct24, "PLL touch share": field.club_touch_share, "PLL shot share": field.shot_share,
+        "PLL career GP": field.pll_gp, "PLL career P/g": field.pll_ppg,
+        "NLL GP": field.nll_gp23, "NLL G/g": field.nll_g23, "NLL A/g": field.nll_a23, "NLL P/g": field.nll_ppg23,
+        # sixes history
+        "CS GP": field.get("pll_cs_gp"), "CS G/g": field.get("pll_cs_g"), "CS A/g": field.get("pll_cs_a"),
+        "CS goal share": field.get("pll_cs_gshare"), "CS touches/g": field.get("pll_cs_tch"),
+        "Intl GP": field.get("intl_gp"), "Intl G/g": field.get("intl_g"), "Intl A/g": field.get("intl_a"),
+        "Intl shots/g": field.get("intl_sh"), "Intl goal share": field.get("intl_gshare"),
     })
+    VIEWS = {
+        "Model projection": ["Touch share", "Goal share", "Assist share", "vs model", "Model spot", "Rating G", "Rating A",
+                             "Prior from"],
+        "GLG so far": ["GLG GP", "GLG G", "GLG A", "GLG G/g", "GLG A/g", "GLG P/g", "GLG shots/g", "GLG touches/g",
+                       "GLG touch share", "Goal share"],
+        "Pro (PLL / NLL)": ["PLL GP 24-26", "PLL G/g", "PLL A/g", "PLL shots/g", "PLL shot %", "PLL touch share",
+                            "PLL shot share", "PLL career GP", "PLL career P/g", "NLL GP", "NLL G/g", "NLL A/g", "NLL P/g"],
+        "Sixes history": ["CS GP", "CS G/g", "CS A/g", "CS goal share", "CS touches/g", "Intl GP", "Intl G/g", "Intl A/g",
+                          "Intl shots/g", "Intl goal share", "Goal share"],
+    }
+    VIEW_HELP = {
+        "Model projection": "What the model uses for the next game: touch (usage) share, share of the team's goals and assists "
+                            "(players who sit 0%), the change your overrides make, and his per-game goal / assist ratings.",
+        "GLG so far": "This tournament: totals and per-game averages from the official box scores, and his share of his team's "
+                      "touches (the strongest single-game usage signal).",
+        "Pro (PLL / NLL)": "PLL field 2024-26 per game (plus career), PLL touch / shot share of his club, NLL regular season "
+                           "2023-24 on.",
+        "Sixes history": "Championship Series (PLL sixes) and past international sixes: per game and share of team goals.",
+    }
     left = st.container()
     with left:
-        st.caption("Edit **Spot** to move a player (he takes that spot, the others shift), tick **OUT** to rule him out of every game, "
-                   "or type a **Usage override** (share of team usage, e.g. 7%). Changes apply when you click Save. "
-                   "Spot 11 sits by default: games are 12-player rosters including two goalies.")
+        view = st.segmented_control("Show", list(VIEWS), default="Model projection", key=f"dc_view_{team}",
+                                    help="Switch the stats beside the editable columns; edits are kept when you switch.") \
+            or "Model projection"
+        st.caption(VIEW_HELP[view] + " Edit **Spot** to move a player, tick **OUT** to rule him out of every game, or type a "
+                   "**Usage** override (share of team usage, e.g. 7%), then Save. Spot 11 sits by default (12-player game "
+                   "rosters include two goalies).")
         key = f"dc_{team}_{abs(hash((tuple(tbl.player_uid), tuple(tbl.Spot.fillna(0)), str(ov.get('usage', {})), str(po)))) % 10**9}"
         ed = st.data_editor(
             tbl, hide_index=True, width="stretch", height=min(42 + 35 * len(tbl), 520), key=key,
             disabled=[c for c in tbl.columns if c not in ("Spot", "OUT", "Usage override")],
-            column_order=["Spot", "Player", "Pos", "Status", "OUT", "Usage override", "Goal share", "vs model", "Assist share",
-                          "Model spot", "GLG GP", "GLG touch", "GLG G", "GLG A", "Exp. usage", "Club touch", "Club shots",
-                          "Nat. sixes GP", "Nat. goal share", "CS GP"],
+            column_order=["Spot", "Player", "Pos", "Status", "OUT", "Usage override"] + VIEWS[view],
             column_config={
                 "player_uid": None,
                 "Spot": st.column_config.NumberColumn("Spot ✏️", min_value=1, max_value=max(n_act, 1), step=1, format="%d", width="small",
@@ -244,21 +311,48 @@ with tab_dc:
                 "Usage override": st.column_config.NumberColumn("Usage ✏️", format="percent", min_value=0.0, max_value=0.35, step=0.005,
                                                                 help="Optional: his share of team usage, e.g. 0.07 = 7%. Blank = model."),
                 "Goal share": st.column_config.ProgressColumn("Goal share", format="percent", min_value=0.0, max_value=0.2,
-                                                              help="Share of his team's goals in the simulations (after overrides)"),
+                                                              help="Share of his team's goals in the next game (sits = 0%), after overrides"),
                 "vs model": st.column_config.NumberColumn("Δ vs model", format="%+.1f pp",
                                                           help="Goal share minus the model with no overrides (percentage points)"),
-                "Assist share": st.column_config.NumberColumn(format="percent"),
+                "Touch share": st.column_config.ProgressColumn("Touch share", format="percent", min_value=0.0, max_value=0.2,
+                                                               help="Model expected share of his team's touches (usage)"),
+                "Prior from": st.column_config.TextColumn(help="Which records the rating is built from"),
+                "Assist share": st.column_config.NumberColumn(format="percent", help="Share of his team's assists in the next game (sits = 0%)"),
                 "Model spot": st.column_config.NumberColumn(format="%d", help="Spot in the model's own order (no overrides)"),
-                "Exp. usage": st.column_config.NumberColumn(format="percent", help="Model expected share of team usage"),
-                "Club touch": st.column_config.NumberColumn(format="percent", help="PLL touch share 2024-26"),
-                "Club shots": st.column_config.NumberColumn(format="percent", help="PLL shot share 2024-26 (context only)"),
-                "GLG GP": st.column_config.NumberColumn(format="%d", help="GLG games played"),
-                "GLG touch": st.column_config.NumberColumn(format="percent", help="Share of his team's touches in GLG games "
-                                                           "(the strongest single-game usage signal: split-half r .88 in the CS)"),
-                "GLG G": st.column_config.NumberColumn(format="%d"), "GLG A": st.column_config.NumberColumn(format="%d"),
-                "Nat. sixes GP": st.column_config.NumberColumn(format="%d"),
-                "Nat. goal share": st.column_config.NumberColumn(format="percent", help="Share of national-team sixes goals"),
-                "CS GP": st.column_config.NumberColumn("Champ Series GP", format="%d")})
+                "Rating G": st.column_config.NumberColumn(format="%.2f", help="Model goals per game vs an average sixes opponent, before team context"),
+                "Rating A": st.column_config.NumberColumn(format="%.2f", help="Model assists per game vs an average sixes opponent"),
+                "GLG GP": st.column_config.NumberColumn(format="%d"),
+                "GLG G": st.column_config.NumberColumn(format="%d"),
+                "GLG A": st.column_config.NumberColumn(format="%d"),
+                "GLG G/g": st.column_config.NumberColumn(format="%.2f"),
+                "GLG A/g": st.column_config.NumberColumn(format="%.2f"),
+                "GLG P/g": st.column_config.NumberColumn(format="%.2f"),
+                "GLG shots/g": st.column_config.NumberColumn(format="%.2f"),
+                "GLG touches/g": st.column_config.NumberColumn(format="%.2f"),
+                "GLG touch share": st.column_config.NumberColumn(format="percent", help="Share of his team's touches in GLG games (split-half r .88 in the CS)"),
+                "PLL GP 24-26": st.column_config.NumberColumn(format="%d"),
+                "PLL G/g": st.column_config.NumberColumn(format="%.2f"),
+                "PLL A/g": st.column_config.NumberColumn(format="%.2f"),
+                "PLL shots/g": st.column_config.NumberColumn(format="%.2f"),
+                "PLL shot %": st.column_config.NumberColumn(format="percent"),
+                "PLL touch share": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's touches 2024-26"),
+                "PLL shot share": st.column_config.NumberColumn(format="percent", help="Share of his PLL club's shots 2024-26"),
+                "PLL career GP": st.column_config.NumberColumn(format="%d"),
+                "PLL career P/g": st.column_config.NumberColumn(format="%.2f"),
+                "NLL GP": st.column_config.NumberColumn(format="%d", help="Regular season 2023-24 on"),
+                "NLL G/g": st.column_config.NumberColumn(format="%.2f"),
+                "NLL A/g": st.column_config.NumberColumn(format="%.2f"),
+                "NLL P/g": st.column_config.NumberColumn(format="%.2f"),
+                "CS GP": st.column_config.NumberColumn(format="%d", help="PLL Championship Series (sixes) games"),
+                "CS G/g": st.column_config.NumberColumn(format="%.2f"),
+                "CS A/g": st.column_config.NumberColumn(format="%.2f"),
+                "CS goal share": st.column_config.NumberColumn(format="percent"),
+                "CS touches/g": st.column_config.NumberColumn(format="%.2f"),
+                "Intl GP": st.column_config.NumberColumn(format="%d", help="Past international sixes games"),
+                "Intl G/g": st.column_config.NumberColumn(format="%.2f"),
+                "Intl A/g": st.column_config.NumberColumn(format="%.2f"),
+                "Intl shots/g": st.column_config.NumberColumn(format="%.2f"),
+                "Intl goal share": st.column_config.NumberColumn(format="percent"),})
 
         # ---- what would change
         old_spot = dict(zip(tbl.player_uid, tbl.Spot))
