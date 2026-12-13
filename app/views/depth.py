@@ -493,7 +493,7 @@ with tab_ov:
                      xaxis_ticksuffix=" pp")
         st.plotly_chart(fig, width="stretch")
         st.dataframe(pd.DataFrame({"Player": e.player, "Model goal share": e.base_g, "Now": e.game_g.fillna(0), "Δ goals (pp)": e.dg,
-                                   "Model assist share": e.base_a, "Now ": e.share_a, "Δ assists (pp)": e.da}),
+                                   "Model assist share": e.base_a, "Now ": e.game_a.fillna(0), "Δ assists (pp)": e.da}),
                      hide_index=True, width="stretch",
                      column_config={c_: st.column_config.NumberColumn(format="percent") for c_ in
                                     ("Model goal share", "Now", "Model assist share", "Now ")} |
